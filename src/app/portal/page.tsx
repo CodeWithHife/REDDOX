@@ -4569,6 +4569,7 @@ function SettingsView({
   // Section Edit State (allows updating flexible contact fields while onboarding identity stays locked)
   const [isEditingContact, setIsEditingContact] = useState(false);
   const [contactForm, setContactForm] = useState({
+    leadPastor: "Pastor Adewale",
     address: "Plot 14, Commercial Avenue, Ikeja, Lagos",
     phone: "0801 234 5678",
     contactEmail: "contact@gracechapel.org",
@@ -4622,6 +4623,7 @@ function SettingsView({
           };
           setProfileData(loadedProfile);
           setContactForm({
+            leadPastor: loadedProfile.leadPastor,
             address: loadedProfile.address,
             phone: loadedProfile.phone,
             contactEmail: loadedProfile.contactEmail,
@@ -4657,6 +4659,7 @@ function SettingsView({
 
   const handleCancelContactEdit = () => {
     setContactForm({
+      leadPastor: profileData.leadPastor,
       address: profileData.address,
       phone: profileData.phone,
       contactEmail: profileData.contactEmail,
@@ -5005,7 +5008,7 @@ function SettingsView({
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginTop: 8 }}>
                 {Object.keys(PLANS).map((pKey) => {
-                  const p = (PLANS)[pKey];
+                  const p = (PLANS as Record<string, any>)[pKey];
                   const isSelected = plan === pKey;
                   return (
                     <div

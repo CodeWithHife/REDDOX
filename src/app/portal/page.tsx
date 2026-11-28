@@ -5274,7 +5274,6 @@ function SettingsView({
           </div>
         )}
       </div>
-    </div>
   );
 }
 

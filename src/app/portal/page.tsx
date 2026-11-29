@@ -1555,6 +1555,7 @@ function DashboardView({
   plan,
   church,
   onOpenModal,
+  onNavigate,
 }: any) {
   const memberCount = members.length;
   const lastSession = sessions[0] || { p: [], d: "--" };
@@ -1570,15 +1571,31 @@ function DashboardView({
 
   return (
     <>
-      <div className="portal-hd">
-        <div>
-          <h1>Welcome back</h1>
-          <p>Here’s how {church.n} is doing this week.</p>
+      <div className="portal-hd portal-dashboard-hd">
+        <div className="portal-hd-intro">
+          <h1>Welcome back, Pastor</h1>
+          <p>
+            <span>Here’s how {church.n} is doing today</span>
+            <span className="portal-hd-dot-sep">·</span>
+            <span>Sunday Service</span>
+          </p>
         </div>
-        <div className="portal-acts">
-          <button onClick={() => onOpenModal("addMember")} className="portal-btn p">
+        <div className="portal-acts portal-dashboard-acts">
+          <button
+            type="button"
+            onClick={() => onOpenModal("addMember")}
+            className="portal-btn p portal-btn-add-member"
+          >
             <SvgIcon name="plus" />
-            <span>Add member</span>
+            <span>+ Add Member</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate?.("attendance")}
+            className="portal-btn portal-btn-take-att"
+          >
+            <SvgIcon name="check" />
+            <span>Take Attendance</span>
           </button>
         </div>
       </div>
@@ -5584,11 +5601,25 @@ function AddMemberModal({ plan, currentCount, onClose, onSave, onUpgrade }: any)
   return (
     <div className="portal-mo" onClick={onClose}>
       <div
-        className="portal-md"
+        className="portal-md portal-modal-add-member"
         style={{ maxWidth: 480 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2>Add church members</h2>
+        <div className="portal-modal-sheet-handle" />
+        <div className="portal-modal-top-bar">
+          <div>
+            <h2>Add church members</h2>
+            <p className="portal-modal-subtitle">Register new converts, workers, or import full rosters</p>
+          </div>
+          <button
+            type="button"
+            className="portal-modal-close-btn"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            ✕
+          </button>
+        </div>
 
         {isLimitReached ? (
           <div className="portal-nt">

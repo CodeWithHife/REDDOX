@@ -313,55 +313,6 @@ function SvgIcon({ name, className = "portal-i" }: { name: string; className?: s
   }
 }
 
-// Plan Configurations — All Free & Unlimited for Every Church
-const PLANS = {
-  starter: {
-    id: "starter" as const,
-    n: "Free Premium",
-    pr: "Free Forever",
-    mem: 999999,
-    admins: 999,
-    eventsPerMonth: 999999,
-    qr: true,
-    fin: true,
-    med: true,
-    reports: "advanced",
-    exports: true,
-    br: "Unlimited branches",
-    an: "Full reports & analytics",
-  },
-  growth: {
-    id: "growth" as const,
-    n: "Free Premium",
-    pr: "Free Forever",
-    mem: 999999,
-    admins: 999,
-    eventsPerMonth: 999999,
-    qr: true,
-    fin: true,
-    med: true,
-    reports: "advanced",
-    exports: true,
-    br: "Unlimited branches",
-    an: "Full reports & analytics",
-  },
-  pro: {
-    id: "pro" as const,
-    n: "Free Premium",
-    pr: "Free Forever",
-    mem: 999999,
-    admins: 999,
-    eventsPerMonth: 999999,
-    qr: true,
-    fin: true,
-    med: true,
-    reports: "advanced",
-    exports: true,
-    br: "Unlimited branches",
-    an: "Full reports & analytics",
-  },
-};
-
 const DEPARTMENTS = ["Choir", "Ushering", "Children", "Media", "Prayer"];
 const GIVING_TYPES = ["Tithe", "Offering", "Building Fund", "Missions"];
 const EXPENSE_CATEGORIES = ["Equipment", "Utilities", "Ministry", "Maintenance"];
@@ -421,7 +372,6 @@ export default function ReddoxPortalDashboard() {
 
   // Navigation & View State
   const [activeView, setActiveView] = useState("dashboard");
-  const [selectedPlan, setSelectedPlan] = useState<"starter" | "growth" | "pro">("starter");
   const [churchIndex, setChurchIndex] = useState(0);
   const [activeDropdown, setActiveDropdown] = useState<string>("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -578,7 +528,7 @@ export default function ReddoxPortalDashboard() {
     };
   }, []);
 
-  // Sync hash with view & load onboarded church profile & active plan
+  // Sync hash with view & load onboarded church profile
   useEffect(() => {
     // 1. Load onboarded church profile if exists
     if (typeof window !== "undefined") {
@@ -597,22 +547,8 @@ export default function ReddoxPortalDashboard() {
         }
       }
 
-      // 2. Load active subscription plan from query params or localStorage
-      const urlParams = new URLSearchParams(window.location.search);
-      const planParam = urlParams.get("plan");
-      const storedPlan = localStorage.getItem("reddox_active_plan");
-
-      if (planParam === "starter" || planParam === "growth" || planParam === "pro") {
-        setSelectedPlan(planParam);
-        localStorage.setItem("reddox_active_plan", planParam);
-      } else if (storedPlan === "starter" || storedPlan === "growth" || storedPlan === "pro") {
-        setSelectedPlan(storedPlan);
-      } else {
-        setSelectedPlan("starter");
-        localStorage.setItem("reddox_active_plan", "starter");
-      }
-
       // Check query params for instant actions
+      const urlParams = new URLSearchParams(window.location.search);
       const shouldAddMember = urlParams.get("addMember");
       const toastParam = urlParams.get("toast");
 
@@ -656,7 +592,6 @@ export default function ReddoxPortalDashboard() {
   };
 
   const currentChurch = churches[churchIndex];
-  const currentPlan = PLANS[selectedPlan];
   const unreadNotifs = notifications.filter((n) => n.u).length;
 
   const getMemberName = (id: number) => {
@@ -988,10 +923,8 @@ export default function ReddoxPortalDashboard() {
                 giving={giving}
                 visitors={visitors}
                 activity={activity}
-                plan={currentPlan}
                 church={currentChurch}
                 onOpenModal={(m: any) => setActiveModal(m)}
-                onUpgrade={() => router.push("/checkout?plan=growth")}
                 onNavigate={changeView}
               />
             )}
@@ -999,19 +932,13 @@ export default function ReddoxPortalDashboard() {
             {activeView === "members" && (
               <MembersView
                 members={members}
-                plan={currentPlan}
                 search={memberSearch}
                 deptFilter={memberDeptFilter}
                 page={memberPage}
                 onSearchChange={setMemberSearch}
                 onDeptChange={setMemberDeptFilter}
                 onPageChange={setMemberPage}
-                onAddMember={() => {
-                  if (members.length >= currentPlan.mem) {
-                    showToast(`Limit reached: ${currentPlan.n} plan allows up to ${currentPlan.mem} members.`);
-                  }
-                  setActiveModal("addMember");
-                }}
+                onAddMember={() => setActiveModal("addMember")}
                 onEditMember={(m: any) => {
                   setEditingMember(m);
                   setActiveModal("editMember");
@@ -1021,13 +948,7 @@ export default function ReddoxPortalDashboard() {
                   setMembers(members.filter((x) => x.id !== id));
                   showToast(`${target?.n || "Member"} removed`);
                 }}
-                onExport={() => {
-                  if (!currentPlan.exports) {
-                    showToast("Exports require Growth or Pro plan.");
-                  } else {
-                    showToast("Exporting member records to CSV…");
-                  }
-                }}
+                onExport={() => showToast("Exporting member records to CSV…")}
               />
             )}
 
@@ -1036,7 +957,6 @@ export default function ReddoxPortalDashboard() {
                 members={members}
                 sessions={sessions}
                 currentSessionId={currentSessionId}
-                plan={currentPlan}
                 onSelectSession={setCurrentSessionId}
                 onToggleAttendance={(memberId: any) => {
                   setSessions((prev) =>
@@ -1138,13 +1058,7 @@ export default function ReddoxPortalDashboard() {
               <EventsView
                 events={events}
                 members={members}
-                plan={currentPlan}
-                onCreateEvent={() => {
-                  if (currentPlan.eventsPerMonth === 1 && events.length >= 1) {
-                    showToast("Starter plan allows 1 event per month. Upgrade to Growth for unlimited events.");
-                  }
-                  setActiveModal("createEvent");
-                }}
+                onCreateEvent={() => setActiveModal("createEvent")}
                 onRegister={(eventId: any, attendee?: any) => {
                   setEvents((prev) =>
                     prev.map((ev) =>
@@ -1178,7 +1092,6 @@ export default function ReddoxPortalDashboard() {
               <FinancesView
                 giving={giving}
                 expenses={expenses}
-                plan={currentPlan}
                 churchRole={currentChurch.r}
                 tab={financeTab}
                 onTabChange={setFinanceTab}
@@ -1205,7 +1118,6 @@ export default function ReddoxPortalDashboard() {
             {activeView === "sermons" && (
               <SermonsView
                 sermons={sermons}
-                plan={currentPlan}
                 onAddSermon={() => setActiveModal("addSermon")}
                 onRemoveSermon={(idx: any) => {
                   setSermons(sermons.filter((_, i) => i !== idx));
@@ -1220,28 +1132,15 @@ export default function ReddoxPortalDashboard() {
                 sessions={sessions}
                 events={events}
                 giving={giving}
-                plan={currentPlan}
-                onExport={() => {
-                  if (!currentPlan.exports) {
-                    showToast("Executive export requires Growth or Pro plan.");
-                  } else {
-                    showToast("Exporting executive summary report…");
-                  }
-                }}
+                onExport={() => showToast("Exporting executive summary report…")}
               />
             )}
 
             {activeView === "staff" && (
               <StaffView
                 staff={staff}
-                plan={currentPlan}
                 churchRole={currentChurch.r}
-                onInviteStaff={() => {
-                  if (currentPlan.admins === 1 && staff.length >= 1) {
-                    showToast("Starter plan includes 1 administrator. Upgrade to Growth to invite staff.");
-                  }
-                  setActiveModal("inviteStaff");
-                }}
+                onInviteStaff={() => setActiveModal("inviteStaff")}
                 onRoleChange={(idx: any, role: any) => {
                   setStaff((prev) =>
                     prev.map((s, i) => (i === idx ? { ...s, r: role } : s))
@@ -1290,7 +1189,6 @@ export default function ReddoxPortalDashboard() {
             {activeView === "settings" && (
               <SettingsView
                 church={currentChurch}
-                plan={selectedPlan}
                 activity={activity}
                 memberCount={members.length}
                 sessionsCount={sessions.length}
@@ -1316,21 +1214,7 @@ export default function ReddoxPortalDashboard() {
                   }
                   showToast("Church profile saved.");
                 }}
-                onSelectPlan={(k: any) => {
-                  const planKey: keyof typeof PLANS = (k === "starter" || k === "growth" || k === "pro") ? k : "starter";
-                  setSelectedPlan(planKey);
-                  if (typeof window !== "undefined") {
-                    localStorage.setItem("reddox_active_plan", planKey);
-                  }
-                  showToast(`Switched plan to ${PLANS[planKey].n}`);
-                }}
-                onExportData={() => {
-                  if (!currentPlan.exports) {
-                    showToast("Database export requires Growth or Pro plan.");
-                  } else {
-                    showToast("Exporting complete church database…");
-                  }
-                }}
+                onExportData={() => showToast("Exporting complete church database…")}
               />
             )}
           </div>
@@ -1342,8 +1226,6 @@ export default function ReddoxPortalDashboard() {
           ========================================= */}
       {activeModal === "addMember" && (
         <AddMemberModal
-          plan={currentPlan}
-          currentCount={members.length}
           onClose={() => setActiveModal(null)}
           onSave={(newMemberOrList: any) => {
             if (Array.isArray(newMemberOrList)) {
@@ -1379,10 +1261,6 @@ export default function ReddoxPortalDashboard() {
               showToast(`${newMemberOrList.n} added to dashboard`);
             }
             setActiveModal(null);
-          }}
-          onUpgrade={() => {
-            setActiveModal(null);
-            changeView("settings");
           }}
         />
       )}
@@ -1442,8 +1320,6 @@ export default function ReddoxPortalDashboard() {
 
       {activeModal === "createEvent" && (
         <CreateEventModal
-          plan={currentPlan}
-          currentCount={events.length}
           onClose={() => setActiveModal(null)}
           onSave={(ev: any) => {
             setEvents([...events, ev]);
@@ -1453,10 +1329,6 @@ export default function ReddoxPortalDashboard() {
             ]);
             showToast("Event created successfully.");
             setActiveModal(null);
-          }}
-          onUpgrade={() => {
-            setActiveModal(null);
-            router.push("/checkout?plan=growth");
           }}
         />
       )}
@@ -1521,17 +1393,11 @@ export default function ReddoxPortalDashboard() {
 
       {activeModal === "inviteStaff" && (
         <InviteStaffModal
-          plan={currentPlan}
-          currentCount={staff.length}
           onClose={() => setActiveModal(null)}
           onSave={(inv: any) => {
             setStaff([...staff, { ...inv, s: "Invited" }]);
             showToast("Invitation recorded (Demo: email delivery simulated).");
             setActiveModal(null);
-          }}
-          onUpgrade={() => {
-            setActiveModal(null);
-            router.push("/checkout?plan=growth");
           }}
         />
       )}
@@ -1552,7 +1418,6 @@ function DashboardView({
   giving,
   visitors,
   activity,
-  plan,
   church,
   onOpenModal,
   onNavigate,
@@ -1615,7 +1480,7 @@ function DashboardView({
             <b>{memberCount}</b>
           </div>
           <span className="portal-st-sub" suppressHydrationWarning>
-            {`${memberCount} of ${plan.mem} quota · +2 this week`}
+            {`${memberCount.toLocaleString("en-NG")} active members · +2 this week`}
           </span>
         </div>
 
@@ -1780,7 +1645,6 @@ function DashboardView({
    ===================================================================== */
 function MembersView({
   members,
-  plan,
   search,
   deptFilter,
   page,
@@ -1816,7 +1680,7 @@ function MembersView({
         <div>
           <h1>Members</h1>
           <p>
-            {members.length} of {plan.mem.toLocaleString("en-NG")} on the {plan.n} plan
+            {members.length.toLocaleString("en-NG")} active church {members.length === 1 ? "member" : "members"}
           </p>
         </div>
         <div className="portal-acts">
@@ -1973,7 +1837,6 @@ function AttendanceView({
   members,
   sessions,
   currentSessionId,
-  plan,
   onSelectSession,
   onToggleAttendance,
   onMarkAllPresent,
@@ -3368,7 +3231,6 @@ function EventAttendeesModal({ event, onClose }: any) {
 function EventsView({
   events,
   members,
-  plan,
   onCreateEvent,
   onRegister,
   onRemoveEvent,
@@ -3588,7 +3450,6 @@ function EventsView({
 function FinancesView({
   giving,
   expenses,
-  plan,
   churchRole,
   tab,
   onTabChange,
@@ -3989,7 +3850,7 @@ function VisitorsView({ visitors, onRecordVisitor, onStatusChange }: any) {
 /* =====================================================================
    VIEW 7: SERMONS & MEDIA
    ===================================================================== */
-function SermonsView({ sermons, plan, onAddSermon, onRemoveSermon }: any) {
+function SermonsView({ sermons, onAddSermon, onRemoveSermon }: any) {
   return (
     <>
       <div className="portal-hd">
@@ -4061,7 +3922,7 @@ function SermonsView({ sermons, plan, onAddSermon, onRemoveSermon }: any) {
 /* =====================================================================
    VIEW 8: REPORTS & ANALYTICS
    ===================================================================== */
-function ReportsView({ members, sessions, events, giving, plan, onExport }: any) {
+function ReportsView({ members, sessions, events, giving, onExport }: any) {
   const memberCount = members.length;
   const totalGiving = giving.reduce((acc: number, g: any) => acc + g.a, 0);
   const avgAttendance = sessions.length
@@ -4109,17 +3970,10 @@ function ReportsView({ members, sessions, events, giving, plan, onExport }: any)
           <small>Events Held</small>
           <b>{events.length}</b>
         </div>
-        {plan?.fin ? (
-          <div className="portal-cd portal-st">
-            <small>Giving Recorded</small>
-            <b>{formatNaira(totalGiving)}</b>
-          </div>
-        ) : (
-          <div className="portal-cd portal-st">
-            <small>Giving Recorded</small>
-            <b style={{ fontSize: 16 }}>Locked</b>
-          </div>
-        )}
+        <div className="portal-cd portal-st">
+          <small>Giving Recorded</small>
+          <b>{formatNaira(totalGiving)}</b>
+        </div>
       </div>
 
       <div className="portal-g2">
@@ -4186,7 +4040,7 @@ function ReportsView({ members, sessions, events, giving, plan, onExport }: any)
 /* =====================================================================
    VIEW 9: STAFF & ROLES
    ===================================================================== */
-function StaffView({ staff, plan, churchRole, onInviteStaff, onRoleChange, onRevokeAccess }: any) {
+function StaffView({ staff, churchRole, onInviteStaff, onRoleChange, onRevokeAccess }: any) {
   if (churchRole === "Staff") {
     return (
       <div className="portal-cd portal-emp">
@@ -4548,24 +4402,18 @@ function NotificationsView({
 }
 
 /* =====================================================================
-   VIEW 11: SETTINGS, PLANS & WORKSPACE CREDENTIALS
-   ===================================================================== */
-/* =====================================================================
-   VIEW 11: SETTINGS, PLANS & WORKSPACE CREDENTIALS (LUXURY SYSTEM)
+   VIEW 11: SETTINGS & WORKSPACE CREDENTIALS
    ===================================================================== */
 function SettingsView({
   church,
-  plan,
   activity,
   memberCount = 12,
   sessionsCount = 6,
   eventsCount = 4,
   onSaveProfile,
-  onSelectPlan,
   onExportData,
   showToast,
 }: any) {
-  const [activeTab, setActiveTab] = useState<"profile" | "account" | "plan" | "branches" | "data">("profile");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Logo state
@@ -4761,44 +4609,8 @@ function SettingsView({
     );
   };
 
-  const currentPlanConfig = PLANS[plan as keyof typeof PLANS] || PLANS.starter;
   const pwStrength = calculatePwStrength(pwData.nw);
   const STRENGTH_COLORS = ["#bdc1c6", "#b3261e", "#d9902f", "#b8862d", "#6d2a3c"];
-
-  // Quota calculation for SVG ring
-  const quotaRatio = Math.min(1, memberCount / (currentPlanConfig.mem || 15));
-  const strokeDashoffset = 339.3 * (1 - quotaRatio);
-
-  const TABS_CONFIG = [
-    { id: "profile", label: "Church profile", icon: "church" },
-    { id: "account", label: "Account", icon: "user" },
-    { id: "plan", label: "Plan & billing", icon: "coin" },
-    { id: "branches", label: "Branches", icon: "pin" },
-    { id: "data", label: "Audit & data", icon: "db" },
-  ] as const;
-
-  const PLAN_FEATURES: Record<string, string[]> = {
-    starter: [
-      "Up to 15 members quota",
-      "Manual Sunday attendance",
-      "Events & visitors roster",
-      "Essential security protection",
-    ],
-    growth: [
-      "Up to 1,000 members quota",
-      "Instant QR check-in kiosk",
-      "Core financial ledger & tithes",
-      "Full export & weekly reports",
-      "Essential security protection",
-    ],
-    pro: [
-      "Up to 5,000 members quota",
-      "Up to 3 multi-site campuses",
-      "Advanced finance & analytics",
-      "Priority server cluster",
-      "Everything in Growth tier",
-    ],
-  };
 
   return (
     <div className="portal-settings-shell">
@@ -4991,82 +4803,7 @@ function SettingsView({
             </div>
           </details>
 
-          {/* ITEM 3: PLAN & BILLING */}
-          <details className="portal-setting-details">
-            <summary className="portal-setting-summary">
-              <span className="portal-setting-icon">
-                <SvgIcon name="coin" />
-              </span>
-              <span className="portal-setting-text">
-                <b>Plan &amp; billing</b>
-                <span>{currentPlanConfig.n} plan &bull; {memberCount} of {currentPlanConfig.mem} members quota</span>
-              </span>
-              <span className="portal-setting-chev">
-                <SvgIcon name="arr" />
-              </span>
-            </summary>
-            <div className="portal-setting-body">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <b style={{ fontSize: 16 }}>Current Plan: {currentPlanConfig.n}</b>
-                  <p style={{ margin: "2px 0 0", color: "var(--mu)", fontSize: 12.5 }}>
-                    {currentPlanConfig.mem.toLocaleString("en-NG")} congregation quota &bull; No card required
-                  </p>
-                </div>
-                <span className="portal-statement-badge surplus">Active</span>
-              </div>
-              <div className="portal-pb" style={{ height: 8, margin: "6px 0", background: "var(--bl2)" }}>
-                <i
-                  style={{
-                    width: `${Math.min(100, Math.round((memberCount / (currentPlanConfig.mem || 15)) * 100))}%`,
-                    background: "var(--bl)",
-                  }}
-                />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginTop: 8 }}>
-                {Object.keys(PLANS).map((pKey) => {
-                  const p = (PLANS as Record<string, any>)[pKey];
-                  const isSelected = plan === pKey;
-                  return (
-                    <div
-                      key={pKey}
-                      style={{
-                        border: isSelected ? "2px solid var(--bl)" : "1px solid var(--bd)",
-                        borderRadius: 12,
-                        padding: "12px 14px",
-                        background: isSelected ? "rgba(109, 42, 60, 0.03)" : "#ffffff",
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <b>{p.n}</b>
-                        {isSelected && <span style={{ fontSize: 11, fontWeight: 700, color: "var(--bl)" }}>Active</span>}
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--mu)", margin: "4px 0 8px" }}>
-                        Up to {p.mem.toLocaleString("en-NG")} members
-                      </div>
-                      {!isSelected ? (
-                        <button
-                          type="button"
-                          className="portal-btn sm"
-                          style={{ width: "100%", padding: "4px 8px" }}
-                          onClick={() => {
-                            onSelectPlan?.(pKey);
-                            showToast?.(`Switched to ${p.n} tier.`);
-                          }}
-                        >
-                          Switch to {p.n}
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: 11.5, color: "var(--mu)" }}>Your active plan</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </details>
-
-          {/* ITEM 4: BRANCHES */}
+          {/* ITEM 3: BRANCHES */}
           <details className="portal-setting-details">
             <summary className="portal-setting-summary">
               <span className="portal-setting-icon">
@@ -5300,7 +5037,7 @@ function SettingsView({
 /* =====================================================================
    MODAL 1: ADD MEMBER (MANUAL OR PDF / IMAGE ROSTER UPLOAD)
    ===================================================================== */
-function AddMemberModal({ plan, currentCount, onClose, onSave, onUpgrade }: any) {
+function AddMemberModal({ onClose, onSave }: any) {
   const [tab, setTab] = useState<"manual" | "upload">("manual");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -5317,16 +5054,10 @@ function AddMemberModal({ plan, currentCount, onClose, onSave, onUpgrade }: any)
   const [extractedMembers, setExtractedMembers] = useState<any[]>([]);
   const [uploadError, setUploadError] = useState("");
 
-  const isLimitReached = currentCount >= plan.mem;
-
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError("Please enter the member's full name.");
-      return;
-    }
-    if (currentCount >= plan.mem) {
-      setError(`You have reached the ${plan.mem}-member limit on ${plan.n} plan.`);
       return;
     }
     onSave({ n: name.trim(), e: email.trim() || "—", ph: phone.trim() || "—", d: dept });
@@ -5577,18 +5308,6 @@ function AddMemberModal({ plan, currentCount, onClose, onSave, onUpgrade }: any)
       setUploadError("No members found to import. Please upload a PDF or image.");
       return;
     }
-    const availableQuota = plan.mem - currentCount;
-    if (availableQuota <= 0) {
-      setUploadError(`Member limit reached (${plan.mem}/${plan.mem}). Please upgrade to import more.`);
-      return;
-    }
-
-    if (extractedMembers.length > availableQuota) {
-      const allowed = extractedMembers.slice(0, availableQuota);
-      onSave(allowed);
-      return;
-    }
-
     onSave(extractedMembers);
   };
 
@@ -5621,22 +5340,8 @@ function AddMemberModal({ plan, currentCount, onClose, onSave, onUpgrade }: any)
           </button>
         </div>
 
-        {isLimitReached ? (
-          <div className="portal-nt">
-            <strong>
-              You have reached the {plan.mem}-member limit on the {plan.n} plan.
-            </strong>
-            <p style={{ margin: "6px 0 10px" }}>
-              Upgrade to the Growth or Pro plan to import and manage up to 1,000+ members.
-            </p>
-            <button type="button" onClick={onUpgrade} className="portal-btn p sm">
-              Upgrade plan &rarr;
-            </button>
-          </div>
-        ) : (
-          <>
-            {/* Mode Tabs */}
-            <div className="portal-tabs-toggle">
+        {/* Mode Tabs */}
+        <div className="portal-tabs-toggle">
               <button
                 type="button"
                 className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
@@ -5846,8 +5551,6 @@ function AddMemberModal({ plan, currentCount, onClose, onSave, onUpgrade }: any)
                 </div>
               </div>
             )}
-          </>
-        )}
       </div>
     </div>
   );
@@ -6574,7 +6277,7 @@ function AddExpenseModal({ onClose, onSave }: any) {
 /* =====================================================================
    MODAL 5: CREATE EVENT
    ===================================================================== */
-function CreateEventModal({ plan, currentCount = 0, onClose, onSave, onUpgrade }: any) {
+function CreateEventModal({ onClose, onSave }: any) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Worship Service");
   const [dateStr, setDateStr] = useState("");
@@ -6584,8 +6287,6 @@ function CreateEventModal({ plan, currentCount = 0, onClose, onSave, onUpgrade }
   const [theme, setTheme] = useState("");
   const [capacity, setCapacity] = useState("350");
   const [error, setError] = useState("");
-
-  const isStarterAtLimit = plan?.eventsPerMonth === 1 && currentCount >= 1;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -6623,20 +6324,6 @@ function CreateEventModal({ plan, currentCount = 0, onClose, onSave, onUpgrade }
         style={{ maxWidth: 540 }}
       >
         <h2>Create church event</h2>
-
-        {isStarterAtLimit && (
-          <div className="portal-nt" style={{ background: "rgba(184, 134, 45, 0.12)", border: "1px solid var(--bd)" }}>
-            <strong>Starter Plan Quota (1 Event/Month)</strong>
-            <p style={{ margin: "4px 0 8px", fontSize: 12.5, color: "var(--mu)" }}>
-              Starter includes 1 monthly calendar event. Upgrade to Growth to publish unlimited events, ticket registrations, and send automated reminders.
-            </p>
-            {onUpgrade && (
-              <button type="button" onClick={onUpgrade} className="portal-btn sm p">
-                Upgrade to Growth &rarr;
-              </button>
-            )}
-          </div>
-        )}
 
         <div className={`portal-fi ${error ? "bad" : ""}`}>
           <label>Event Title</label>
@@ -7086,14 +6773,12 @@ function AddSermonModal({ onClose, onSave }: any) {
 /* =====================================================================
    MODAL 9: INVITE STAFF (WITH CUSTOM ROLE SUPPORT)
    ===================================================================== */
-function InviteStaffModal({ plan, currentCount = 0, onClose, onSave, onUpgrade }: any) {
+function InviteStaffModal({ onClose, onSave }: any) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("Department Leader");
   const [customRole, setCustomRole] = useState("");
   const [error, setError] = useState("");
-
-  const isStarterAtLimit = plan?.admins === 1 && currentCount >= 1;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -7123,20 +6808,6 @@ function InviteStaffModal({ plan, currentCount = 0, onClose, onSave, onUpgrade }
           <h2 style={{ margin: 0, fontSize: 18 }}>Invite Pastoral Staff or Leader</h2>
           <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
         </div>
-
-        {isStarterAtLimit && (
-          <div className="portal-nt" style={{ background: "rgba(184, 134, 45, 0.12)", border: "1px solid var(--bd)" }}>
-            <strong>Starter Plan Limit (1 Administrator)</strong>
-            <p style={{ margin: "4px 0 8px", fontSize: 12.5, color: "var(--mu)" }}>
-              Starter includes 1 admin login. Upgrade to Growth (10 staff logins) or Pro (50 staff logins) to invite pastoral team members and departmental leaders.
-            </p>
-            {onUpgrade && (
-              <button type="button" onClick={onUpgrade} className="portal-btn sm p">
-                Upgrade to Growth &rarr;
-              </button>
-            )}
-          </div>
-        )}
 
         <div className="portal-fi">
           <label>Full Name / Title</label>

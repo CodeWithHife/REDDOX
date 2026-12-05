@@ -510,6 +510,188 @@ export default function ReddoxPortalDashboard() {
     }
   }, [activity, isDataLoaded]);
 
+  // Real-time sync with /portal/checkin (localStorage + BroadcastChannel + /api/attendance)
+  useEffect(() => {
+    if (!isDataLoaded || typeof window === "undefined") return;
+
+    const reloadFromStorage = () => {
+      try {
+        const storedSessions = localStorage.getItem("reddox_sessions");
+        if (storedSessions) setSessions(JSON.parse(storedSessions));
+
+        const storedVisitors = localStorage.getItem("reddox_visitors");
+        if (storedVisitors) setVisitors(JSON.parse(storedVisitors));
+
+        const storedNotifs = localStorage.getItem("reddox_notifications");
+        if (storedNotifs) setNotifications(JSON.parse(storedNotifs));
+
+        const storedAct = localStorage.getItem("reddox_activity");
+        if (storedAct) setActivity(JSON.parse(storedAct));
+      } catch {
+        // ignore storage parse errors
+      }
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (
+        !e.key ||
+        e.key === "reddox_sessions" ||
+        e.key === "reddox_visitors" ||
+        e.key === "reddox_notifications" ||
+        e.key === "reddox_activity"
+      ) {
+        reloadFromStorage();
+      }
+    };
+
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", reloadFromStorage);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      bc = new BroadcastChannel("reddox_attendance_sync");
+      bc.onmessage = () => reloadFromStorage();
+    }
+
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", reloadFromStorage);
+      bc?.close();
+    };
+  }, [isDataLoaded]);
+
+  // Sync active session metadata + roster to /api/attendance
+  useEffect(() => {
+    if (!isDataLoaded || typeof window === "undefined" || !currentSessionId) return;
+
+    const activeSess = sessions.find((s: any) => s.id === currentSessionId) || sessions[0];
+    if (!activeSess) return;
+
+    const activeChurchName = churches[churchIndex]?.n || "Grace Chapel";
+
+    fetch("/api/attendance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "sync",
+        sessionId: String(activeSess.id),
+        churchName: activeChurchName,
+        category: activeSess.category || "Sunday Celebration Service",
+        title: activeSess.n || activeSess.category || "Sunday Celebration Service",
+        date: activeSess.d || "Today",
+        time: activeSess.time,
+        members: members.slice(0, 500).map((m: any) => ({
+          id: m.id,
+          n: m.n,
+          d: m.d,
+          ph: m.ph,
+        })),
+      }),
+    }).catch(() => {});
+  }, [isDataLoaded, currentSessionId, members, churches, churchIndex, sessions.length]);
+
+  // Poll /api/attendance & merge cross-device live-link check-ins
+  useEffect(() => {
+    if (!isDataLoaded || typeof window === "undefined" || !currentSessionId) return;
+
+    const pullRemoteRecords = () => {
+      fetch(`/api/attendance?sessionId=${encodeURIComponent(String(currentSessionId))}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!data?.success || !Array.isArray(data.records) || data.records.length === 0) {
+            return;
+          }
+          const remoteRecords = data.records as any[];
+          const newlyAddedVisitors: any[] = [];
+
+          setSessions((prev: any[]) => {
+            let changed = false;
+            const next = prev.map((s: any) => {
+              if (String(s.id) !== String(currentSessionId)) return s;
+              const curScans = Array.isArray(s.qrScans) ? [...s.qrScans] : [];
+              const curP = Array.isArray(s.p) ? [...s.p] : [];
+              const curVis = Array.isArray(s.visitors) ? [...s.visitors] : [];
+              let sessionMutated = false;
+
+              for (const rec of remoteRecords) {
+                if (rec.mode === "member") {
+                  const alreadyScan = curScans.some(
+                    (q: any) =>
+                      q.id === rec.id ||
+                      (rec.memberId !== undefined && q.memberId === rec.memberId) ||
+                      q.name?.toLowerCase() === rec.name?.toLowerCase()
+                  );
+                  if (!alreadyScan) {
+                    curScans.unshift({
+                      id: rec.id,
+                      memberId: rec.memberId,
+                      name: rec.name,
+                      dept: rec.dept || "General",
+                      time: rec.time || "Just now",
+                      device: rec.device || "Live Check-In Link",
+                    });
+                    sessionMutated = true;
+                  }
+                  if (rec.memberId !== undefined && !curP.includes(rec.memberId)) {
+                    curP.push(rec.memberId);
+                    sessionMutated = true;
+                  }
+                } else if (rec.mode === "visitor") {
+                  const alreadyVis = curVis.some(
+                    (v: any) =>
+                      String(v.id) === String(rec.id) ||
+                      (v.n?.toLowerCase() === rec.name?.toLowerCase() && v.ph === rec.phone)
+                  );
+                  if (!alreadyVis) {
+                    const newVis = {
+                      id: rec.id,
+                      n: rec.name,
+                      ph: rec.phone || "—",
+                      g: rec.gender || "Female",
+                      w: rec.invitedBy || "Live Check-In Link",
+                      dept: rec.dept || "General",
+                      nt: rec.notes || "Checked in via Live Attendance Link",
+                      tm: rec.time || "Just now",
+                      d: s.d || "Today",
+                      serviceCategory: s.category || "Sunday Celebration Service",
+                      s: "New",
+                    };
+                    curVis.unshift(newVis);
+                    newlyAddedVisitors.push(newVis);
+                    sessionMutated = true;
+                  }
+                }
+              }
+
+              if (!sessionMutated) return s;
+              changed = true;
+              return { ...s, qrScans: curScans, p: curP, visitors: curVis };
+            });
+            return changed ? next : prev;
+          });
+
+          if (newlyAddedVisitors.length > 0) {
+            setVisitors((prev: any[]) => {
+              const merged = [...prev];
+              for (const v of newlyAddedVisitors) {
+                if (!merged.some((existing) => String(existing.id) === String(v.id))) {
+                  merged.unshift(v);
+                }
+              }
+              return merged;
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    pullRemoteRecords();
+    const pollId = activeView === "attendance" ? window.setInterval(pullRemoteRecords, 4500) : null;
+    return () => {
+      if (pollId !== null) window.clearInterval(pollId);
+    };
+  }, [isDataLoaded, currentSessionId, activeView]);
+
 
 
   // Modal State
@@ -957,6 +1139,7 @@ export default function ReddoxPortalDashboard() {
                 members={members}
                 sessions={sessions}
                 currentSessionId={currentSessionId}
+                churchName={currentChurch.n}
                 onSelectSession={setCurrentSessionId}
                 onToggleAttendance={(memberId: any) => {
                   setSessions((prev) =>
@@ -1837,6 +2020,7 @@ function AttendanceView({
   members,
   sessions,
   currentSessionId,
+  churchName = "Grace Chapel",
   onSelectSession,
   onToggleAttendance,
   onMarkAllPresent,
@@ -1877,6 +2061,13 @@ function AttendanceView({
     if (match) return match;
     return filteredSessions[0] || sessions[0];
   }, [sessions, currentSessionId, filteredSessions]);
+
+  const liveCheckInPath = currentSession
+    ? `/portal/checkin?session=${encodeURIComponent(String(currentSession.id))}&church=${encodeURIComponent(churchName || "Grace Chapel")}&cat=${encodeURIComponent(currentSession.category || "Sunday Celebration Service")}&date=${encodeURIComponent(currentSession.d || "Today")}`
+    : "/portal/checkin";
+
+  const liveCheckInUrl =
+    typeof window !== "undefined" ? `${window.location.origin}${liveCheckInPath}` : liveCheckInPath;
 
   // Handle category chip change: also switch to a valid session in that category if needed
   const handleCategorySelect = (cat: string) => {
@@ -2471,27 +2662,51 @@ _Prepared automatically by REDDOX Church Management System._`;
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                  <button
-                    type="button"
-                    onClick={() => setIsKioskOpen(true)}
+                  <div
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: 10,
+                      background: "#fffaf2",
+                      border: "1px solid var(--bd)",
+                      fontSize: 11,
+                      color: "var(--mu)",
+                      wordBreak: "break-all",
+                      textAlign: "left",
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, color: "var(--tx)", marginBottom: 2 }}>Live Attendance Link</div>
+                    <span>{liveCheckInUrl}</span>
+                  </div>
+                  <a
+                    href={liveCheckInPath}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="portal-btn sm p"
                     style={{ width: "100%", justifyContent: "center" }}
                   >
-                    <SvgIcon name="pc" />
-                    <span>Launch Kiosk Mode</span>
-                  </button>
+                    <SvgIcon name="check" />
+                    <span>Open Live Check-In Link</span>
+                  </a>
                   <button
                     type="button"
                     onClick={() => {
-                      const link = `${typeof window !== "undefined" ? window.location.origin : ""}/portal/checkin?session=${currentSession.id}`;
-                      navigator.clipboard?.writeText(link);
-                      showToast?.("Check-in link copied to clipboard!");
+                      navigator.clipboard?.writeText(liveCheckInUrl);
+                      showToast?.("Live attendance link copied! Share it to take real-time attendance.");
                     }}
                     className="portal-btn sm"
                     style={{ width: "100%", justifyContent: "center" }}
                   >
                     <SvgIcon name="copy" />
-                    <span>Copy Member Link</span>
+                    <span>Copy Live Attendance Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsKioskOpen(true)}
+                    className="portal-btn sm"
+                    style={{ width: "100%", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="pc" />
+                    <span>Launch Kiosk Mode</span>
                   </button>
                 </div>
               </div>
@@ -2998,15 +3213,39 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsKioskOpen(false)}
-              className="portal-btn p"
-              style={{ width: "100%", padding: "10px 16px", justifyContent: "center" }}
-            >
-              <SvgIcon name="x" />
-              <span>Close Kiosk</span>
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, width: "100%" }}>
+              <a
+                href={liveCheckInPath}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="portal-btn"
+                style={{ flex: "1 1 160px", justifyContent: "center" }}
+              >
+                <SvgIcon name="check" />
+                <span>Open Live Link</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(liveCheckInUrl);
+                  showToast?.("Live check-in link copied!");
+                }}
+                className="portal-btn"
+                style={{ flex: "1 1 140px", justifyContent: "center" }}
+              >
+                <SvgIcon name="copy" />
+                <span>Copy Link</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsKioskOpen(false)}
+                className="portal-btn p"
+                style={{ width: "100%", padding: "10px 16px", justifyContent: "center" }}
+              >
+                <SvgIcon name="x" />
+                <span>Close Kiosk</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

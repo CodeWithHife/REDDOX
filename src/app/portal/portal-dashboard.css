@@ -676,13 +676,13 @@
 .portal-user-btn {
   border: 1px solid var(--bd);
   background: #ffffff;
-  border-radius: 12px;
+  border-radius: 99px;
   height: 44px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 0 12px 0 8px;
+  padding: 0 12px 0 6px;
   transition: all 0.2s ease;
   box-shadow: 0 1px 4px rgba(43, 32, 21, 0.04);
   max-width: none;
@@ -705,46 +705,56 @@
   justify-content: center;
 }
 
+.portal-user-btn .portal-av,
+.portal-user-card .portal-av,
 .portal-av {
-  width: 32px !important;
-  height: 32px !important;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   background: linear-gradient(135deg, #6d2a3c, #8c364e);
   color: #ffffff;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1;
   letter-spacing: 0.02em;
   box-shadow: 0 2px 6px rgba(109, 42, 60, 0.2);
   border: 0;
-  cursor: pointer;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+  user-select: none;
 }
 
+.portal-user-card .portal-av.lg,
 .portal-av.lg {
-  width: 44px !important;
-  height: 44px !important;
+  width: 44px;
+  height: 44px;
   font-size: 14px;
 }
 
 .portal-av-online {
   position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 8px;
-  height: 8px;
+  bottom: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: #10b981;
   border: 1.5px solid #ffffff;
+  z-index: 2;
 }
 
 .portal-user-text {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   text-align: left;
-  line-height: 1.25;
+  line-height: 1.15;
   min-width: 0;
   gap: 2px;
 }
@@ -771,16 +781,16 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: #047857;
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
-  padding: 1px 6px;
-  border-radius: 4px;
-  line-height: 1.2;
+  padding: 1.5px 6px;
+  border-radius: 99px;
+  line-height: 1.1;
   width: fit-content;
 }
 
@@ -2566,11 +2576,34 @@
 
   .portal-user-btn {
     height: 38px;
-    padding: 0 4px;
+    padding: 0 10px 0 5px;
+    gap: 7px;
     border-radius: 99px;
   }
 
+  .portal-av-wrap {
+    width: 28px;
+    height: 28px;
+  }
+
+  .portal-user-btn .portal-av {
+    width: 28px;
+    height: 28px;
+    font-size: 10.5px;
+  }
+
   .portal-user-text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .portal-user-name {
+    max-width: 78px;
+    font-size: 12px;
+  }
+
+  .portal-user-badge {
     display: none;
   }
 
@@ -3007,7 +3040,7 @@
   flex-wrap: wrap;
 }
 
-.portal-av {
+.portal-hid .portal-av {
   position: relative;
   width: 92px;
   height: 92px;
@@ -3024,18 +3057,18 @@
   overflow: visible;
 }
 
-.portal-av:hover {
+.portal-hid .portal-av:hover {
   transform: rotate(-3deg) scale(1.04);
 }
 
-.portal-av img {
+.portal-hid .portal-av img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   border-radius: 26px;
 }
 
-.portal-av b {
+.portal-hid .portal-av b {
   position: absolute;
   right: -6px;
   bottom: -6px;
@@ -3049,7 +3082,7 @@
   border: 3px solid var(--bl);
 }
 
-.portal-av b .portal-i {
+.portal-hid .portal-av b .portal-i {
   width: 15px;
   height: 15px;
   stroke: #fff;
@@ -5351,7 +5384,7 @@
 /* ── Landscape phone: prevent awkward tall layouts ─────────────────────── */
 @media (max-height: 500px) and (max-width: 900px) {
   .portal-settings-hero { padding: 12px 16px !important; }
-  .portal-av { width: 56px !important; height: 56px !important; }
+  .portal-hid .portal-av { width: 56px !important; height: 56px !important; }
   .portal-hs { gap: 12px !important; }
   .portal-mo { align-items: center !important; padding: 10px !important; }
   .portal-md { max-height: 90dvh !important; border-radius: 16px !important; overflow-y: auto !important; }
@@ -5437,32 +5470,33 @@
   }
 
   /* Settings hero avatar */
-  .portal-av {
+  .portal-hid .portal-av {
     width: 60px !important;
     height: 60px !important;
     font-size: 20px !important;
   }
-  .portal-av b {
+  .portal-hid .portal-av b {
     width: 20px !important;
     height: 20px !important;
   }
 
-  /* Notification cards: compact layout */
-  .portal-notif-card { padding: 10px 12px; gap: 8px; }
-  .portal-notif-icon-wrap { width: 34px; height: 34px; border-radius: 8px; }
-  .portal-notif-title { font-size: 12.5px; }
-  .portal-notif-body { font-size: 11.5px; }
-  .portal-notif-head { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .portal-notif-time { align-self: flex-end; }
-
-  /* Branches: single-col buttons */
-  .portal-branch-row button { font-size: 11px; padding: 4px 8px; }
-
-  /* Topbar: even tighter */
+  /* Topbar: crisp alignment on ultra-compact phones */
   .portal-tb { gap: 6px !important; }
-  .portal-chb { padding: 0 6px 0 5px; gap: 5px; }
-  .portal-chb-name { max-width: 80px; font-size: 12px; }
+  .portal-chb { padding: 0 8px 0 5px; gap: 5px; }
+  .portal-chb-name { max-width: 72px; font-size: 12px; }
   .portal-chb-badge { width: 26px; height: 26px; font-size: 10px; }
+  .portal-user-name { max-width: 62px; font-size: 11.5px; }
+}
+
+@media (max-width: 360px) {
+  .portal-user-btn {
+    padding: 0 5px;
+    width: 38px;
+    justify-content: center;
+  }
+  .portal-user-text {
+    display: none;
+  }
 }
 
 /* Touch targets: all tappable elements ≥44px on mobile */

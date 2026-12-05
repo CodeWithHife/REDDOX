@@ -1587,7 +1587,7 @@ function DashboardView({
             className="portal-btn p portal-btn-add-member"
           >
             <SvgIcon name="plus" />
-            <span>+ Add Member</span>
+            <span>Add Member</span>
           </button>
           <button
             type="button"

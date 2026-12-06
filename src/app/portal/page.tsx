@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import { useAuth } from "@/context/AuthContext";
 import "./portal-dashboard.css";
 
@@ -587,7 +588,7 @@ export default function ReddoxPortalDashboard() {
           ph: m.ph,
         })),
       }),
-    }).catch(() => {});
+    }).catch(() => { });
   }, [isDataLoaded, currentSessionId, members, churches, churchIndex, sessions.length]);
 
   // Poll /api/attendance & merge cross-device live-link check-ins
@@ -603,13 +604,13 @@ export default function ReddoxPortalDashboard() {
           }
           const remoteRecords = data.records as any[];
           const newlyAddedVisitors: any[] = [];
+          const newlyAddedActivity: any[] = [];
 
           setSessions((prev: any[]) => {
             let changed = false;
             const next = prev.map((s: any) => {
               if (String(s.id) !== String(currentSessionId)) return s;
               const curScans = Array.isArray(s.qrScans) ? [...s.qrScans] : [];
-              const curP = Array.isArray(s.p) ? [...s.p] : [];
               const curVis = Array.isArray(s.visitors) ? [...s.visitors] : [];
               let sessionMutated = false;
 
@@ -627,13 +628,15 @@ export default function ReddoxPortalDashboard() {
                       memberId: rec.memberId,
                       name: rec.name,
                       dept: rec.dept || "General",
+                      phone: rec.phone || "",
                       time: rec.time || "Just now",
-                      device: rec.device || "Live Check-In Link",
+                      device: rec.device || "QR Live Check-In",
                     });
-                    sessionMutated = true;
-                  }
-                  if (rec.memberId !== undefined && !curP.includes(rec.memberId)) {
-                    curP.push(rec.memberId);
+                    newlyAddedActivity.push({
+                      t: `${rec.name} checked in via QR form (${s.category || "Service"})`,
+                      w: "Just now",
+                      i: getInitials(rec.name || "M"),
+                    });
                     sessionMutated = true;
                   }
                 } else if (rec.mode === "visitor") {
@@ -648,7 +651,7 @@ export default function ReddoxPortalDashboard() {
                       n: rec.name,
                       ph: rec.phone || "—",
                       g: rec.gender || "Female",
-                      w: rec.invitedBy || "Live Check-In Link",
+                      w: rec.invitedBy || "QR Live Check-In",
                       dept: rec.dept || "General",
                       nt: rec.notes || "Checked in via Live Attendance Link",
                       tm: rec.time || "Just now",
@@ -658,6 +661,11 @@ export default function ReddoxPortalDashboard() {
                     };
                     curVis.unshift(newVis);
                     newlyAddedVisitors.push(newVis);
+                    newlyAddedActivity.push({
+                      t: `${rec.name} checked in as first-time visitor (${s.category || "Service"})`,
+                      w: "Just now",
+                      i: getInitials(rec.name || "V"),
+                    });
                     sessionMutated = true;
                   }
                 }
@@ -665,7 +673,7 @@ export default function ReddoxPortalDashboard() {
 
               if (!sessionMutated) return s;
               changed = true;
-              return { ...s, qrScans: curScans, p: curP, visitors: curVis };
+              return { ...s, qrScans: curScans, visitors: curVis };
             });
             return changed ? next : prev;
           });
@@ -681,12 +689,27 @@ export default function ReddoxPortalDashboard() {
               return merged;
             });
           }
+
+          if (newlyAddedActivity.length > 0) {
+            setActivity((prev: any[]) => {
+              const merged = [...prev];
+              for (const act of newlyAddedActivity) {
+                if (!merged.some((existing) => existing.t === act.t)) {
+                  merged.unshift(act);
+                }
+              }
+              return merged;
+            });
+          }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
 
     pullRemoteRecords();
-    const pollId = activeView === "attendance" ? window.setInterval(pullRemoteRecords, 4500) : null;
+    const pollId =
+      activeView === "attendance" || activeView === "dashboard"
+        ? window.setInterval(pullRemoteRecords, 3000)
+        : null;
     return () => {
       if (pollId !== null) window.clearInterval(pollId);
     };
@@ -1606,10 +1629,16 @@ function DashboardView({
   onNavigate,
 }: any) {
   const memberCount = members.length;
-  const lastSession = sessions[0] || { p: [], d: "--" };
+  const lastSession = sessions[0] || { p: [], qrScans: [], visitors: [], d: "--" };
+  const lastSessionTotal =
+    (lastSession.p?.length || 0) +
+    (lastSession.qrScans?.length || 0) +
+    (lastSession.visitors?.length || 0);
   const attendancePct = memberCount
-    ? Math.round((lastSession.p.length / memberCount) * 100)
-    : 0;
+    ? Math.min(100, Math.round((lastSessionTotal / memberCount) * 100))
+    : lastSessionTotal > 0
+      ? 100
+      : 0;
   const totalGiving = giving.reduce((acc: number, g: any) => acc + g.a, 0);
   const pendingVisitors = visitors.filter(
     (v: any) => v.s === "New" || v.s === "Follow-up due"
@@ -1680,7 +1709,7 @@ function DashboardView({
             <b>{attendancePct}%</b>
           </div>
           <span className="portal-st-sub">
-            {lastSession.p.length} of {memberCount} present · {lastSession.d}
+            {lastSessionTotal} checked in · {lastSession.d}
           </span>
         </div>
 
@@ -1740,9 +1769,15 @@ function DashboardView({
           <h3>Attendance summary</h3>
           <div className="portal-ch">
             {recentSessions.map((s: any, idx: number) => {
+              const sessTotal =
+                (s.p?.length || 0) +
+                (s.qrScans?.length || 0) +
+                (s.visitors?.length || 0);
               const pct = memberCount
-                ? Math.round((s.p.length / memberCount) * 100)
-                : 0;
+                ? Math.min(100, Math.round((sessTotal / memberCount) * 100))
+                : sessTotal > 0
+                  ? 100
+                  : 0;
               return (
                 <div key={s.id || idx}>
                   <i
@@ -1752,7 +1787,7 @@ function DashboardView({
                         animationDelay: `${idx * 70}ms`,
                       } as React.CSSProperties
                     }
-                    data-v={`${pct}% (${s.p.length})`}
+                    data-v={`${pct}% (${sessTotal})`}
                   />
                   <span>{s.d}</span>
                 </div>
@@ -1781,12 +1816,12 @@ function DashboardView({
                 </p>
                 <span
                   className={`portal-pill ${v.s === "New"
-                      ? "go"
-                      : v.s === "Became member"
-                        ? "ok"
-                        : v.s === "Contacted"
-                          ? ""
-                          : "no"
+                    ? "go"
+                    : v.s === "Became member"
+                      ? "ok"
+                      : v.s === "Contacted"
+                        ? ""
+                        : "no"
                     }`}
                 >
                   {v.s}
@@ -2038,6 +2073,17 @@ function AttendanceView({
   const [deptFilter, setDeptFilter] = useState("All");
   const [isKioskOpen, setIsKioskOpen] = useState(false);
   const [selectedScanMemberId, setSelectedScanMemberId] = useState<string>("");
+  const [qrBaseUrl, setQrBaseUrl] = useState<string>("");
+  const [customDomainInput, setCustomDomainInput] = useState<string>("");
+  const [isEditingBaseUrl, setIsEditingBaseUrl] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+
+  // Camera QR Scanner Modal State
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [scannedResultUrl, setScannedResultUrl] = useState("");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   // Visitor Form State
   const [visName, setVisName] = useState("");
@@ -2066,8 +2112,157 @@ function AttendanceView({
     ? `/portal/checkin?session=${encodeURIComponent(String(currentSession.id))}&church=${encodeURIComponent(churchName || "Grace Chapel")}&cat=${encodeURIComponent(currentSession.category || "Sunday Celebration Service")}&date=${encodeURIComponent(currentSession.d || "Today")}`
     : "/portal/checkin";
 
-  const liveCheckInUrl =
-    typeof window !== "undefined" ? `${window.location.origin}${liveCheckInPath}` : liveCheckInPath;
+  // Resolve non-localhost public / LAN base URL for scannable mobile QR links
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const savedPublicBase = localStorage.getItem("reddox_public_base_url");
+    if (savedPublicBase) {
+      const clean = savedPublicBase.replace(/\/+$/, "");
+      setQrBaseUrl(clean);
+      setCustomDomainInput(clean);
+      return;
+    }
+
+    const envUrl =
+      process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "";
+    if (envUrl && !/localhost|127\.0\.0\.1/i.test(envUrl)) {
+      const clean = envUrl.replace(/\/+$/, "");
+      setQrBaseUrl(clean);
+      setCustomDomainInput(clean);
+      return;
+    }
+
+    const isLocalHost =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+
+    if (!isLocalHost) {
+      setQrBaseUrl(window.location.origin);
+      setCustomDomainInput(window.location.origin);
+      return;
+    }
+
+    // Running on localhost: fetch LAN IP or configured deployment URL from server
+    fetch("/api/network-info")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const resolved = data?.publicUrl || data?.lanUrl || "";
+        if (resolved) {
+          const clean = String(resolved).replace(/\/+$/, "");
+          setQrBaseUrl(clean);
+          setCustomDomainInput(clean);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const liveCheckInUrl = qrBaseUrl
+    ? `${qrBaseUrl}${liveCheckInPath}`
+    : typeof window !== "undefined" &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+      ? `${window.location.origin}${liveCheckInPath}`
+      : liveCheckInPath;
+
+  // Generate real scannable QR code data URL whenever liveCheckInUrl changes
+  useEffect(() => {
+    if (!liveCheckInUrl) return;
+    let active = true;
+    QRCode.toDataURL(liveCheckInUrl, {
+      width: 240,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#2b2015", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [liveCheckInUrl]);
+
+  // Camera permission & live QR scan stream lifecycle
+  useEffect(() => {
+    if (!isCameraScannerOpen) {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let scanTimer: number | null = null;
+    setCameraError("");
+    setScannedResultUrl("");
+
+    const startCamera = async () => {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        setCameraError("Camera API is unavailable on this browser/connection. Ensure HTTPS or localhost permission.");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+
+        const BarcodeDetectorCtor = (window as unknown as {
+          BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+            detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
+          };
+        }).BarcodeDetector;
+
+        if (BarcodeDetectorCtor && videoRef.current) {
+          const detector = new BarcodeDetectorCtor({ formats: ["qr_code"] });
+          scanTimer = window.setInterval(async () => {
+            if (cancelled || !videoRef.current || videoRef.current.readyState < 2) return;
+            try {
+              const codes = await detector.detect(videoRef.current);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                const rawVal = codes[0].rawValue;
+                setScannedResultUrl(rawVal);
+                if (scanTimer !== null) window.clearInterval(scanTimer);
+                stream.getTracks().forEach((t) => t.stop());
+                streamRef.current = null;
+                if (rawVal.includes("/portal/checkin")) {
+                  window.open(rawVal, "_blank", "noopener,noreferrer");
+                  showToast?.("QR detected! Opening check-in form...");
+                }
+              }
+            } catch {
+              // ignore frame read errors
+            }
+          }, 300);
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Camera permission was denied.";
+        setCameraError(`Unable to access camera: ${msg}. Please allow camera access in browser settings.`);
+      }
+    };
+
+    startCamera();
+
+    return () => {
+      cancelled = true;
+      if (scanTimer !== null) window.clearInterval(scanTimer);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [isCameraScannerOpen, showToast]);
 
   // Handle category chip change: also switch to a valid session in that category if needed
   const handleCategorySelect = (cat: string) => {
@@ -2650,13 +2845,19 @@ _Prepared automatically by REDDOX Church Management System._`;
                 </p>
 
                 <div className="portal-qr-code-wrapper">
-                  <svg className="portal-qr" viewBox="0 0 21 21" style={{ width: 130, height: 130 }} shapeRendering="crispEdges">
-                    <path
-                      fill="#2b2015"
-                      d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM1 1v5h5V1zM15 1v5h5V1zM1 15v5h5v-5zM2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM8 0h2v2H8zM11 1h2v2h-2zM8 4h3v2H8zM12 5h1v2h-1zM0 8h2v2H0zM3 9h3v2H3zM8 8h2v3H8zM12 8h3v2h-3zM16 9h2v2h-2zM19 8h2v3h-2zM8 12h2v2H8zM11 13h2v2h-2zM14 12h2v2h-2zM18 13h3v2h-3zM8 16h3v2H8zM12 17h2v3h-2zM15 16h2v2h-2zM18 18h3v3h-3zM9 19h2v2H9z"
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt={`Attendance QR Code for ${currentSession.category}`}
+                      className="portal-qr"
+                      style={{ width: 150, height: 150, borderRadius: 10, display: "block", margin: "0 auto" }}
                     />
-                  </svg>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: "var(--mu)", marginTop: 4 }}>
+                  ) : (
+                    <div style={{ width: 150, height: 150, display: "grid", placeItems: "center", fontSize: 12, color: "var(--mu)", margin: "0 auto" }}>
+                      Generating QR...
+                    </div>
+                  )}
+                  <div style={{ fontSize: 10, fontWeight: 700, color: "var(--mu)", marginTop: 6 }}>
                     TOKEN: SVC-{currentSession.id}
                   </div>
                 </div>
@@ -2674,8 +2875,63 @@ _Prepared automatically by REDDOX Church Management System._`;
                       textAlign: "left",
                     }}
                   >
-                    <div style={{ fontWeight: 700, color: "var(--tx)", marginBottom: 2 }}>Live Attendance Link</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                      <strong style={{ color: "var(--tx)" }}>Live QR Check-In URL</strong>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingBaseUrl(!isEditingBaseUrl)}
+                        style={{
+                          border: 0,
+                          background: "none",
+                          color: "var(--bl)",
+                          fontWeight: 700,
+                          fontSize: 10.5,
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        {isEditingBaseUrl ? "Close" : "Set Public URL"}
+                      </button>
+                    </div>
                     <span>{liveCheckInUrl}</span>
+                    {isEditingBaseUrl && (
+                      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                        <input
+                          type="url"
+                          placeholder="https://your-site.vercel.app"
+                          value={customDomainInput}
+                          onChange={(e) => setCustomDomainInput(e.target.value)}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            padding: "6px 8px",
+                            fontSize: 11.5,
+                            borderRadius: 7,
+                            border: "1px solid var(--bd)",
+                            background: "#ffffff",
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="portal-btn sm p"
+                          onClick={() => {
+                            const cleaned = customDomainInput.trim().replace(/\/+$/, "");
+                            if (!cleaned) {
+                              localStorage.removeItem("reddox_public_base_url");
+                              setIsEditingBaseUrl(false);
+                              showToast?.("Reset to network auto-detection.");
+                              return;
+                            }
+                            localStorage.setItem("reddox_public_base_url", cleaned);
+                            setQrBaseUrl(cleaned);
+                            setIsEditingBaseUrl(false);
+                            showToast?.("Public QR domain updated!");
+                          }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <a
                     href={liveCheckInPath}
@@ -2685,8 +2941,17 @@ _Prepared automatically by REDDOX Church Management System._`;
                     style={{ width: "100%", justifyContent: "center" }}
                   >
                     <SvgIcon name="check" />
-                    <span>Open Live Check-In Link</span>
+                    <span>Open Live Check-In Form</span>
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => setIsCameraScannerOpen(true)}
+                    className="portal-btn sm"
+                    style={{ width: "100%", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="qr" />
+                    <span>Allow Camera &amp; Scan QR</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -3172,33 +3437,38 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                 marginBottom: 10,
               }}
             >
-              RCCG Rehoboth Chapel · Entrance Check-In
+              {churchName || "Grace Chapel"} · Entrance Check-In
             </span>
 
             <h2 style={{ fontSize: 22, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
               Welcome to {currentSession.category}!
             </h2>
             <p style={{ margin: "0 0 16px", color: "var(--mu)", fontSize: 13 }}>
-              Scan the code with your smartphone camera to check in instantly.
+              Scan the code with your smartphone camera to open the check-in form instantly.
             </p>
 
             <div
               style={{
                 display: "inline-block",
                 background: "#ffffff",
-                padding: 18,
+                padding: 16,
                 borderRadius: 18,
                 border: "2px solid var(--bd)",
                 boxShadow: "0 10px 25px rgba(0, 0, 0, 0.08)",
                 marginBottom: 16,
               }}
             >
-              <svg className="portal-qr" viewBox="0 0 21 21" style={{ width: 180, height: 180 }} shapeRendering="crispEdges">
-                <path
-                  fill="#2b2015"
-                  d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0zM1 1v5h5V1zM15 1v5h5V1zM1 15v5h5v-5zM2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM8 0h2v2H8zM11 1h2v2h-2zM8 4h3v2H8zM12 5h1v2h-1zM0 8h2v2H0zM3 9h3v2H3zM8 8h2v3H8zM12 8h3v2h-3zM16 9h2v2h-2zM19 8h2v3h-2zM8 12h2v2H8zM11 13h2v2h-2zM14 12h2v2h-2zM18 13h3v2h-3zM8 16h3v2H8zM12 17h2v3h-2zM15 16h2v2h-2zM18 18h3v3h-3zM9 19h2v2H9z"
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt={`Kiosk QR Code for ${currentSession.category}`}
+                  style={{ width: 200, height: 200, display: "block", borderRadius: 10 }}
                 />
-              </svg>
+              ) : (
+                <div style={{ width: 200, height: 200, display: "grid", placeItems: "center", color: "var(--mu)" }}>
+                  Generating QR...
+                </div>
+              )}
             </div>
 
             <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, marginBottom: 20 }}>
@@ -3244,6 +3514,114 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               >
                 <SvgIcon name="x" />
                 <span>Close Kiosk</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================
+          CAMERA QR SCANNER MODAL (ALLOW CAMERA & SCAN)
+          ========================================================= */}
+      {isCameraScannerOpen && currentSession && (
+        <div className="portal-kiosk-modal" onClick={() => setIsCameraScannerOpen(false)}>
+          <div className="portal-kiosk-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 800,
+                textTransform: "uppercase",
+                letterSpacing: 0.8,
+                color: "var(--bl)",
+                background: "var(--bl2)",
+                padding: "4px 12px",
+                borderRadius: 99,
+                display: "inline-block",
+                marginBottom: 10,
+              }}
+            >
+              Live Camera Scanner
+            </span>
+
+            <h2 style={{ fontSize: 20, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
+              Scan Attendance QR Code
+            </h2>
+            <p style={{ margin: "0 0 14px", color: "var(--mu)", fontSize: 13 }}>
+              Allow camera access to scan a member or service QR code and launch the REDDOX check-in form.
+            </p>
+
+            {cameraError ? (
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: 12,
+                  background: "rgba(179, 38, 30, 0.08)",
+                  border: "1px solid var(--er)",
+                  color: "var(--er)",
+                  fontSize: 13,
+                  marginBottom: 16,
+                  textAlign: "left",
+                }}
+              >
+                {cameraError}
+              </div>
+            ) : scannedResultUrl ? (
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: 12,
+                  background: "#ecfdf5",
+                  border: "1px solid #a7f3d0",
+                  color: "#047857",
+                  fontSize: 13,
+                  marginBottom: 16,
+                  wordBreak: "break-all",
+                }}
+              >
+                <strong>QR Code Detected:</strong>
+                <div style={{ marginTop: 4 }}>{scannedResultUrl}</div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  borderRadius: 16,
+                  overflow: "hidden",
+                  border: "2px solid var(--bd)",
+                  background: "#1c140d",
+                  marginBottom: 16,
+                  position: "relative",
+                  aspectRatio: "4 / 3",
+                }}
+              >
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+              </div>
+            )}
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <a
+                href={scannedResultUrl || liveCheckInPath}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="portal-btn p"
+                style={{ flex: "1 1 180px", justifyContent: "center" }}
+              >
+                <SvgIcon name="check" />
+                <span>{scannedResultUrl ? "Open Scanned Form" : "Open Check-In Form"}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setIsCameraScannerOpen(false)}
+                className="portal-btn"
+                style={{ flex: "1 1 120px", justifyContent: "center" }}
+              >
+                <SvgIcon name="x" />
+                <span>Close Camera</span>
               </button>
             </div>
           </div>
@@ -4858,8 +5236,8 @@ function SettingsView({
         <div className="portal-settings-simple-header">
           <h1>Settings</h1>
           <p>
-            <span>{profileData.churchName}</span> &bull; 
-            <span>{profileData.denomination}</span> &bull; 
+            <span>{profileData.churchName}</span> &bull;
+            <span>{profileData.denomination}</span> &bull;
             <span className="portal-verified-chip" style={{ fontSize: 11, padding: "2px 8px" }}>
               <SvgIcon name="check" />
               <span>Verified</span>
@@ -5163,113 +5541,113 @@ function SettingsView({
         </div>
       </div>
 
-        {/* ==============================================================
+      {/* ==============================================================
           MODAL: ADD CAMPUS BRANCH
           ============================================================== */}
-        {isAddBranchOpen && (
-          <div
-            className="portal-mo"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setIsAddBranchOpen(false);
-            }}
-          >
-            <form className="portal-md" onSubmit={handleAddBranchSubmit}>
-              <h2>Add Campus Branch</h2>
-              <div className="portal-field" style={{ marginBottom: 14 }}>
-                <label>Branch name *</label>
-                <div className="portal-input-wrap">
-                  <SvgIcon name="church" />
-                  <input
-                    value={branchForm.n}
-                    onChange={(e) => setBranchForm({ ...branchForm, n: e.target.value })}
-                    placeholder="e.g. Lekki Campus"
-                    required
-                    autoFocus
-                  />
-                </div>
+      {isAddBranchOpen && (
+        <div
+          className="portal-mo"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsAddBranchOpen(false);
+          }}
+        >
+          <form className="portal-md" onSubmit={handleAddBranchSubmit}>
+            <h2>Add Campus Branch</h2>
+            <div className="portal-field" style={{ marginBottom: 14 }}>
+              <label>Branch name *</label>
+              <div className="portal-input-wrap">
+                <SvgIcon name="church" />
+                <input
+                  value={branchForm.n}
+                  onChange={(e) => setBranchForm({ ...branchForm, n: e.target.value })}
+                  placeholder="e.g. Lekki Campus"
+                  required
+                  autoFocus
+                />
               </div>
+            </div>
 
-              <div className="portal-field" style={{ marginBottom: 14 }}>
-                <label>Address / location</label>
-                <div className="portal-input-wrap">
-                  <SvgIcon name="pin" />
-                  <input
-                    value={branchForm.a}
-                    onChange={(e) => setBranchForm({ ...branchForm, a: e.target.value })}
-                    placeholder="Street, area or landmark"
-                  />
-                </div>
+            <div className="portal-field" style={{ marginBottom: 14 }}>
+              <label>Address / location</label>
+              <div className="portal-input-wrap">
+                <SvgIcon name="pin" />
+                <input
+                  value={branchForm.a}
+                  onChange={(e) => setBranchForm({ ...branchForm, a: e.target.value })}
+                  placeholder="Street, area or landmark"
+                />
               </div>
+            </div>
 
-              <div className="portal-mf">
-                <button
-                  type="button"
-                  className="portal-btn"
-                  onClick={() => setIsAddBranchOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="portal-btn p">
-                  Add branch
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+            <div className="portal-mf">
+              <button
+                type="button"
+                className="portal-btn"
+                onClick={() => setIsAddBranchOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="portal-btn p">
+                Add branch
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
-        {/* ==============================================================
+      {/* ==============================================================
           MODAL: CONFIRM WORKSPACE DELETION
           ============================================================== */}
-        {isDeleteModalOpen && (
-          <div
-            className="portal-mo"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setIsDeleteModalOpen(false);
-            }}
-          >
-            <form className="portal-md" onSubmit={handleDeleteWorkspaceSubmit}>
-              <h2 style={{ color: "var(--er)" }}>Delete Church Workspace</h2>
-              <p style={{ margin: "0 0 14px", fontSize: 13.5, color: "var(--tx)" }}>
-                This will permanently purge all database records for <b>{profileData.churchName}</b>.
-                To confirm, please type <strong>{profileData.churchName}</strong> below:
-              </p>
+      {isDeleteModalOpen && (
+        <div
+          className="portal-mo"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsDeleteModalOpen(false);
+          }}
+        >
+          <form className="portal-md" onSubmit={handleDeleteWorkspaceSubmit}>
+            <h2 style={{ color: "var(--er)" }}>Delete Church Workspace</h2>
+            <p style={{ margin: "0 0 14px", fontSize: 13.5, color: "var(--tx)" }}>
+              This will permanently purge all database records for <b>{profileData.churchName}</b>.
+              To confirm, please type <strong>{profileData.churchName}</strong> below:
+            </p>
 
-              <div className="portal-field" style={{ marginBottom: 16 }}>
-                <div className="portal-input-wrap">
-                  <SvgIcon name="church" />
-                  <input
-                    value={deleteConfirmInput}
-                    onChange={(e) => setDeleteConfirmInput(e.target.value)}
-                    placeholder={`Type "${profileData.churchName}"`}
-                    required
-                    autoFocus
-                  />
-                </div>
+            <div className="portal-field" style={{ marginBottom: 16 }}>
+              <div className="portal-input-wrap">
+                <SvgIcon name="church" />
+                <input
+                  value={deleteConfirmInput}
+                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                  placeholder={`Type "${profileData.churchName}"`}
+                  required
+                  autoFocus
+                />
               </div>
+            </div>
 
-              <div className="portal-mf">
-                <button
-                  type="button"
-                  className="portal-btn"
-                  onClick={() => {
-                    setIsDeleteModalOpen(false);
-                    setDeleteConfirmInput("");
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="portal-btn-dg"
-                  disabled={deleteConfirmInput.trim() !== profileData.churchName.trim()}
-                >
-                  Permanently Delete
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-      </div>
+            <div className="portal-mf">
+              <button
+                type="button"
+                className="portal-btn"
+                onClick={() => {
+                  setIsDeleteModalOpen(false);
+                  setDeleteConfirmInput("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="portal-btn-dg"
+                disabled={deleteConfirmInput.trim() !== profileData.churchName.trim()}
+              >
+                Permanently Delete
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -5581,215 +5959,215 @@ function AddMemberModal({ onClose, onSave }: any) {
 
         {/* Mode Tabs */}
         <div className="portal-tabs-toggle">
-              <button
-                type="button"
-                className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
-                onClick={() => setTab("manual")}
-              >
-                <SvgIcon name="users" />
-                <span>Add manually</span>
-              </button>
-              <button
-                type="button"
-                className={`portal-tab-btn ${tab === "upload" ? "active" : ""}`}
-                onClick={() => setTab("upload")}
-              >
-                <SvgIcon name="file" />
-                <span>Upload PDF / Image</span>
-              </button>
+          <button
+            type="button"
+            className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
+            onClick={() => setTab("manual")}
+          >
+            <SvgIcon name="users" />
+            <span>Add manually</span>
+          </button>
+          <button
+            type="button"
+            className={`portal-tab-btn ${tab === "upload" ? "active" : ""}`}
+            onClick={() => setTab("upload")}
+          >
+            <SvgIcon name="file" />
+            <span>Upload PDF / Image</span>
+          </button>
+        </div>
+
+        {/* TAB 1: MANUAL ENTRY */}
+        {tab === "manual" && (
+          <form onSubmit={handleManualSubmit} noValidate>
+            <div className={`portal-fi ${error ? "bad" : ""}`}>
+              <label>Full Name *</label>
+              <input
+                placeholder="e.g. Grace Okafor"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setError("");
+                }}
+                required
+              />
+              <div className="er">{error}</div>
             </div>
 
-            {/* TAB 1: MANUAL ENTRY */}
-            {tab === "manual" && (
-              <form onSubmit={handleManualSubmit} noValidate>
-                <div className={`portal-fi ${error ? "bad" : ""}`}>
-                  <label>Full Name *</label>
-                  <input
-                    placeholder="e.g. Grace Okafor"
-                    value={name}
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      setError("");
-                    }}
-                    required
-                  />
-                  <div className="er">{error}</div>
+            <div className="portal-fi">
+              <label>Email Address</label>
+              <input
+                type="email"
+                placeholder="grace@mail.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div className="portal-fi">
+              <label>Phone Number</label>
+              <input
+                placeholder="0801 234 5678"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </div>
+
+            <div className="portal-fi">
+              <label>Ministry Department</label>
+              <select value={dept} onChange={(e) => setDept(e.target.value)}>
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="portal-mf">
+              <button type="button" onClick={onClose} className="portal-btn">
+                Cancel
+              </button>
+              <button type="submit" className="portal-btn p">
+                Add member
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* TAB 2: PDF / IMAGE UPLOAD */}
+        {tab === "upload" && (
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,image/*,.csv,.txt"
+              style={{ display: "none" }}
+              onChange={handleFileUpload}
+            />
+
+            {!uploadedFile ? (
+              <div
+                className="portal-dropzone"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <div className="portal-dropzone-icon">
+                  <SvgIcon name="upload" />
                 </div>
-
-                <div className="portal-fi">
-                  <label>Email Address</label>
-                  <input
-                    type="email"
-                    placeholder="grace@mail.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-
-                <div className="portal-fi">
-                  <label>Phone Number</label>
-                  <input
-                    placeholder="0801 234 5678"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                </div>
-
-                <div className="portal-fi">
-                  <label>Ministry Department</label>
-                  <select value={dept} onChange={(e) => setDept(e.target.value)}>
-                    {DEPARTMENTS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="portal-mf">
-                  <button type="button" onClick={onClose} className="portal-btn">
-                    Cancel
-                  </button>
-                  <button type="submit" className="portal-btn p">
-                    Add member
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* TAB 2: PDF / IMAGE UPLOAD */}
-            {tab === "upload" && (
-              <div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,image/*,.csv,.txt"
-                  style={{ display: "none" }}
-                  onChange={handleFileUpload}
-                />
-
-                {!uploadedFile ? (
-                  <div
-                    className="portal-dropzone"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <div className="portal-dropzone-icon">
-                      <SvgIcon name="upload" />
-                    </div>
-                    <h4>Upload Member List (PDF or Image)</h4>
-                    <p>Click or drag a PDF roster or photo of your member register</p>
-                    <div className="portal-file-badge">
-                      <SvgIcon name="file" />
-                      <span>PDF (Recommended)</span>
-                      <span className="portal-dot-sep">·</span>
-                      <SvgIcon name="image" />
-                      <span>Photo / Image</span>
-                      <span className="portal-dot-sep">·</span>
-                      <span>CSV</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    {/* Uploaded File Info Card */}
-                    <div className="portal-file-card">
-                      <div className="portal-file-info">
-                        <SvgIcon name="file" />
-                        <div>
-                          <div className="portal-file-name">{uploadedFile.name}</div>
-                          <div className="portal-file-size">
-                            {formatFileSize(uploadedFile.size)} · {isProcessing ? "Analyzing roster..." : "Ready to import"}
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUploadedFile(null);
-                          setExtractedMembers([]);
-                        }}
-                        className="portal-srch-clear"
-                        style={{ position: "static", transform: "none" }}
-                        title="Remove file"
-                      >
-                        ✕
-                      </button>
-                    </div>
-
-                    {isProcessing ? (
-                      <div style={{ textAlign: "center", padding: "20px 0", color: "var(--mu)" }}>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>Extracting member roster from PDF…</div>
-                        <small style={{ opacity: 0.8 }}>Reading names, phone numbers, and departments</small>
-                      </div>
-                    ) : extractedMembers.length > 0 ? (
-                      <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                          <strong style={{ fontSize: 13, color: "var(--tx)" }}>
-                            Detected Members ({extractedMembers.length.toLocaleString()})
-                          </strong>
-                          <small style={{ color: "var(--mu)" }}>
-                            Ready to import
-                          </small>
-                        </div>
-
-                        <div className="portal-extracted-preview" style={{ maxHeight: 240, overflowY: "auto" }}>
-                          {extractedMembers.slice(0, 50).map((m, idx) => (
-                            <div key={idx} className="portal-extracted-row">
-                              <div>
-                                <span className="portal-extracted-name">{m.n}</span>
-                                <span className="portal-extracted-sub">
-                                  {m.d} · {m.ph}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveExtracted(idx)}
-                                style={{
-                                  border: 0,
-                                  background: "none",
-                                  color: "var(--mu)",
-                                  cursor: "pointer",
-                                  fontSize: 14,
-                                }}
-                                title="Remove from import"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          ))}
-                          {extractedMembers.length > 50 && (
-                            <div style={{ padding: "8px 12px", textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--bl)", background: "rgba(109, 42, 60, 0.06)", borderRadius: 8, margin: "6px 0" }}>
-                              + {(extractedMembers.length - 50).toLocaleString()} more members ready (all {extractedMembers.length.toLocaleString()} will be imported)
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {uploadError && (
-                      <div style={{ color: "var(--er)", fontSize: 12.5, marginBottom: 12, fontWeight: 600 }}>
-                        {uploadError}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="portal-mf">
-                  <button type="button" onClick={onClose} className="portal-btn">
-                    Cancel
-                  </button>
-                  {uploadedFile && extractedMembers.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleImportExtracted}
-                      disabled={isProcessing}
-                      className="portal-btn p"
-                    >
-                      Import {extractedMembers.length.toLocaleString()} to Dashboard &rarr;
-                    </button>
-                  )}
+                <h4>Upload Member List (PDF or Image)</h4>
+                <p>Click or drag a PDF roster or photo of your member register</p>
+                <div className="portal-file-badge">
+                  <SvgIcon name="file" />
+                  <span>PDF (Recommended)</span>
+                  <span className="portal-dot-sep">·</span>
+                  <SvgIcon name="image" />
+                  <span>Photo / Image</span>
+                  <span className="portal-dot-sep">·</span>
+                  <span>CSV</span>
                 </div>
               </div>
+            ) : (
+              <div>
+                {/* Uploaded File Info Card */}
+                <div className="portal-file-card">
+                  <div className="portal-file-info">
+                    <SvgIcon name="file" />
+                    <div>
+                      <div className="portal-file-name">{uploadedFile.name}</div>
+                      <div className="portal-file-size">
+                        {formatFileSize(uploadedFile.size)} · {isProcessing ? "Analyzing roster..." : "Ready to import"}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUploadedFile(null);
+                      setExtractedMembers([]);
+                    }}
+                    className="portal-srch-clear"
+                    style={{ position: "static", transform: "none" }}
+                    title="Remove file"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {isProcessing ? (
+                  <div style={{ textAlign: "center", padding: "20px 0", color: "var(--mu)" }}>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>Extracting member roster from PDF…</div>
+                    <small style={{ opacity: 0.8 }}>Reading names, phone numbers, and departments</small>
+                  </div>
+                ) : extractedMembers.length > 0 ? (
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      <strong style={{ fontSize: 13, color: "var(--tx)" }}>
+                        Detected Members ({extractedMembers.length.toLocaleString()})
+                      </strong>
+                      <small style={{ color: "var(--mu)" }}>
+                        Ready to import
+                      </small>
+                    </div>
+
+                    <div className="portal-extracted-preview" style={{ maxHeight: 240, overflowY: "auto" }}>
+                      {extractedMembers.slice(0, 50).map((m, idx) => (
+                        <div key={idx} className="portal-extracted-row">
+                          <div>
+                            <span className="portal-extracted-name">{m.n}</span>
+                            <span className="portal-extracted-sub">
+                              {m.d} · {m.ph}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExtracted(idx)}
+                            style={{
+                              border: 0,
+                              background: "none",
+                              color: "var(--mu)",
+                              cursor: "pointer",
+                              fontSize: 14,
+                            }}
+                            title="Remove from import"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      {extractedMembers.length > 50 && (
+                        <div style={{ padding: "8px 12px", textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--bl)", background: "rgba(109, 42, 60, 0.06)", borderRadius: 8, margin: "6px 0" }}>
+                          + {(extractedMembers.length - 50).toLocaleString()} more members ready (all {extractedMembers.length.toLocaleString()} will be imported)
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+
+                {uploadError && (
+                  <div style={{ color: "var(--er)", fontSize: 12.5, marginBottom: 12, fontWeight: 600 }}>
+                    {uploadError}
+                  </div>
+                )}
+              </div>
             )}
+
+            <div className="portal-mf">
+              <button type="button" onClick={onClose} className="portal-btn">
+                Cancel
+              </button>
+              {uploadedFile && extractedMembers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleImportExtracted}
+                  disabled={isProcessing}
+                  className="portal-btn p"
+                >
+                  Import {extractedMembers.length.toLocaleString()} to Dashboard &rarr;
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

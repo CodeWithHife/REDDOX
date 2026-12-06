@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import "../portal-dashboard.css";
@@ -10,6 +11,7 @@ interface MemberItem {
   n: string;
   d: string;
   ph?: string;
+  e?: string;
 }
 
 interface QrScanItem {
@@ -17,6 +19,8 @@ interface QrScanItem {
   memberId?: number;
   name: string;
   dept?: string;
+  phone?: string;
+  email?: string;
   time: string;
   device: string;
 }
@@ -73,20 +77,20 @@ function CheckInContent() {
   });
 
   const [members, setMembers] = useState<MemberItem[]>([]);
-  const [checkedMemberIds, setCheckedMemberIds] = useState<number[]>([]);
-  const [checkedNames, setCheckedNames] = useState<string[]>([]);
   const [liveCount, setLiveCount] = useState<number>(0);
-
   const [mode, setMode] = useState<"member" | "visitor">("member");
-  const [search, setSearch] = useState("");
-  const [showManualForm, setShowManualForm] = useState(false);
 
-  // Manual Member Check-In State
-  const [manualName, setManualName] = useState("");
-  const [manualDept, setManualDept] = useState("General / Sanctuary");
-  const [manualPhone, setManualPhone] = useState("");
+  // Member Check-In Form State (visible immediately after scanning QR code)
+  const [selectedMemberId, setSelectedMemberId] = useState<number | undefined>(
+    undefined
+  );
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [dept, setDept] = useState("General / Sanctuary");
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
-  // Visitor Check-In State
+  // Visitor Form State
   const [visName, setVisName] = useState("");
   const [visPhone, setVisPhone] = useState("");
   const [visGender, setVisGender] = useState("Female");
@@ -104,7 +108,6 @@ function CheckInContent() {
     date: string;
   } | null>(null);
 
-  // Hydrate from localStorage + /api/attendance
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -135,9 +138,7 @@ function CheckInContent() {
     } catch {
       localMembers = [];
     }
-    if (localMembers.length > 0) {
-      setMembers(localMembers);
-    }
+    if (localMembers.length > 0) setMembers(localMembers);
 
     const matchedSession =
       localSessions.find((s) => String(s.id) === String(sessionParam)) ||
@@ -151,22 +152,10 @@ function CheckInContent() {
         title: matchedSession.n || catParam || "Sunday Celebration Service",
         date: dateParam || matchedSession.d || "Today",
       });
-      const existingScans = matchedSession.qrScans || [];
-      const existingManual = matchedSession.p || [];
-      const existingVis = matchedSession.visitors || [];
-      setCheckedMemberIds(
-        Array.from(
-          new Set([
-            ...existingScans
-              .map((q) => q.memberId)
-              .filter((id): id is number => typeof id === "number"),
-            ...existingManual,
-          ])
-        )
-      );
-      setCheckedNames(existingScans.map((q) => q.name.toLowerCase()));
       setLiveCount(
-        existingManual.length + existingScans.length + existingVis.length
+        (matchedSession.p?.length || 0) +
+          (matchedSession.qrScans?.length || 0) +
+          (matchedSession.visitors?.length || 0)
       );
     }
 
@@ -179,7 +168,9 @@ function CheckInContent() {
       .then((data) => {
         if (!data?.success) return;
         if (data.sessionMeta) {
-          setChurchName(data.sessionMeta.churchName || resolvedChurch || "Grace Chapel");
+          setChurchName(
+            data.sessionMeta.churchName || resolvedChurch || "Grace Chapel"
+          );
           setSessionInfo({
             id: String(data.sessionMeta.sessionId || activeId),
             category:
@@ -201,22 +192,6 @@ function CheckInContent() {
           }
         }
         if (Array.isArray(data.records)) {
-          const remoteMemberIds = data.records
-            .map((r: { memberId?: number }) => r.memberId)
-            .filter((id: unknown): id is number => typeof id === "number");
-          if (remoteMemberIds.length > 0) {
-            setCheckedMemberIds((prev) =>
-              Array.from(new Set([...prev, ...remoteMemberIds]))
-            );
-          }
-          const remoteNames = data.records.map((r: { name: string }) =>
-            r.name.toLowerCase()
-          );
-          if (remoteNames.length > 0) {
-            setCheckedNames((prev) =>
-              Array.from(new Set([...prev, ...remoteNames]))
-            );
-          }
           setLiveCount((prev) => Math.max(prev, data.records.length));
         }
       })
@@ -225,16 +200,17 @@ function CheckInContent() {
       });
   }, [sessionParam, churchParam, catParam, dateParam]);
 
-  const filteredMembers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return members.slice(0, 18);
-    return members.filter(
-      (m) =>
-        m.n.toLowerCase().includes(q) ||
-        (m.d && m.d.toLowerCase().includes(q)) ||
-        (m.ph && m.ph.toLowerCase().includes(q))
-    );
-  }, [members, search]);
+  const matchingSuggestions = useMemo(() => {
+    const q = fullName.trim().toLowerCase();
+    if (!q || members.length === 0) return [];
+    return members
+      .filter(
+        (m) =>
+          m.n.toLowerCase().includes(q) ||
+          (m.ph && m.ph.toLowerCase().includes(q))
+      )
+      .slice(0, 6);
+  }, [members, fullName]);
 
   const persistLocalAndBroadcast = (payload: {
     mode: "member" | "visitor";
@@ -242,6 +218,7 @@ function CheckInContent() {
     name: string;
     dept: string;
     phone?: string;
+    email?: string;
     gender?: string;
     invitedBy?: string;
     notes?: string;
@@ -264,7 +241,10 @@ function CheckInContent() {
       let targetSession: SessionItem;
       if (idx === -1) {
         targetSession = {
-          id: Number.isFinite(targetIdNum) && targetIdNum > 0 ? targetIdNum : Date.now(),
+          id:
+            Number.isFinite(targetIdNum) && targetIdNum > 0
+              ? targetIdNum
+              : Date.now(),
           category: sessionInfo.category,
           n: sessionInfo.title,
           d: sessionInfo.date,
@@ -296,19 +276,13 @@ function CheckInContent() {
             memberId: payload.memberId,
             name: payload.name,
             dept: payload.dept,
+            phone: payload.phone,
+            email: payload.email,
             time: payload.time,
-            device: "Live Check-In Link",
+            device: "QR Live Check-In",
           });
         }
         targetSession.qrScans = scans;
-
-        if (payload.memberId !== undefined) {
-          const present = Array.isArray(targetSession.p) ? [...targetSession.p] : [];
-          if (!present.includes(payload.memberId)) {
-            present.push(payload.memberId);
-          }
-          targetSession.p = present;
-        }
       } else {
         const visList = Array.isArray(targetSession.visitors)
           ? [...targetSession.visitors]
@@ -318,7 +292,7 @@ function CheckInContent() {
           n: payload.name,
           ph: payload.phone || "—",
           g: payload.gender || "Female",
-          w: payload.invitedBy || "Live Check-In Link",
+          w: payload.invitedBy || "QR Live Check-In",
           dept: payload.dept || "General",
           nt:
             payload.notes ||
@@ -340,7 +314,7 @@ function CheckInContent() {
         const notifs = rawNotifs ? JSON.parse(rawNotifs) : [];
         notifs.unshift({
           id: Date.now(),
-          t: `Live check-in visitor: ${payload.name}`,
+          t: `Live QR check-in visitor: ${payload.name}`,
           w: "Just now",
           u: true,
         });
@@ -355,7 +329,7 @@ function CheckInContent() {
         t:
           payload.mode === "visitor"
             ? `${payload.name} checked in as first-time visitor (${sessionInfo.category})`
-            : `${payload.name} checked in via Live Link (${sessionInfo.category})`,
+            : `${payload.name} checked in via QR form (${sessionInfo.category})`,
         w: "Just now",
         i: getInitials(payload.name),
       });
@@ -371,18 +345,24 @@ function CheckInContent() {
     }
   };
 
-  const submitMemberCheckIn = async (member: {
-    memberId?: number;
-    name: string;
-    dept: string;
-    phone?: string;
-  }) => {
+  const handleMemberSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim()) {
+      setErrorMsg("Please enter your full name.");
+      return;
+    }
+
     setErrorMsg("");
     setSubmitting(true);
     const timeFormatted = new Date().toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });
+
+    const trimmedName = fullName.trim();
+    const matchedMember =
+      members.find((m) => m.id === selectedMemberId) ||
+      members.find((m) => m.n.toLowerCase() === trimmedName.toLowerCase());
 
     try {
       await fetch("/api/attendance", {
@@ -395,58 +375,41 @@ function CheckInContent() {
           title: sessionInfo.title,
           date: sessionInfo.date,
           mode: "member",
-          memberId: member.memberId,
-          name: member.name,
-          dept: member.dept,
-          phone: member.phone || "",
+          memberId: matchedMember?.id,
+          name: trimmedName,
+          dept: dept || matchedMember?.d || "General / Sanctuary",
+          phone: phone.trim() || matchedMember?.ph || "",
+          email: email.trim(),
         }),
       });
     } catch {
-      // Fall back smoothly to localStorage persistence
+      // Fallback safely to local persistence
     }
 
     persistLocalAndBroadcast({
       mode: "member",
-      memberId: member.memberId,
-      name: member.name,
-      dept: member.dept,
-      phone: member.phone,
+      memberId: matchedMember?.id,
+      name: trimmedName,
+      dept: dept || matchedMember?.d || "General / Sanctuary",
+      phone: phone.trim() || matchedMember?.ph,
+      email: email.trim(),
       time: timeFormatted,
     });
 
-    if (member.memberId !== undefined) {
-      setCheckedMemberIds((prev) =>
-        Array.from(new Set([...prev, member.memberId as number]))
-      );
-    }
-    setCheckedNames((prev) =>
-      Array.from(new Set([...prev, member.name.toLowerCase()]))
-    );
     setLiveCount((c) => c + 1);
+    setSelectedMemberId(undefined);
+    setFullName("");
+    setPhone("");
+    setEmail("");
     setSubmitting(false);
 
     setReceipt({
-      name: member.name,
-      roleLabel: `Member · ${member.dept}`,
+      name: trimmedName,
+      roleLabel: `Member · ${dept}`,
       time: timeFormatted,
       service: sessionInfo.category,
       date: sessionInfo.date,
     });
-  };
-
-  const handleManualMemberSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualName.trim()) {
-      setErrorMsg("Please enter your full name to check in.");
-      return;
-    }
-    await submitMemberCheckIn({
-      name: manualName.trim(),
-      dept: manualDept,
-      phone: manualPhone.trim(),
-    });
-    setManualName("");
-    setManualPhone("");
   };
 
   const handleVisitorSubmit = async (e: React.FormEvent) => {
@@ -456,7 +419,7 @@ function CheckInContent() {
       return;
     }
     if (!visPhone.trim()) {
-      setErrorMsg("Please enter a phone number so our welcome team can reach out.");
+      setErrorMsg("Please enter your phone number so our welcome team can connect.");
       return;
     }
 
@@ -482,7 +445,7 @@ function CheckInContent() {
           phone: visPhone.trim(),
           gender: visGender,
           dept: visDept,
-          invitedBy: visInvitedBy.trim() || "Live Check-In Link",
+          invitedBy: visInvitedBy.trim() || "QR Live Check-In",
           notes: visNotes.trim(),
         }),
       });
@@ -496,7 +459,7 @@ function CheckInContent() {
       phone: visPhone.trim(),
       gender: visGender,
       dept: visDept,
-      invitedBy: visInvitedBy.trim() || "Live Check-In Link",
+      invitedBy: visInvitedBy.trim() || "QR Live Check-In",
       notes: visNotes.trim(),
       time: timeFormatted,
     });
@@ -537,7 +500,7 @@ function CheckInContent() {
       <div
         style={{
           width: "100%",
-          maxWidth: 560,
+          maxWidth: 520,
           position: "relative",
           zIndex: 2,
           display: "flex",
@@ -545,13 +508,13 @@ function CheckInContent() {
           gap: 16,
         }}
       >
-        {/* Top Church & Live Session Header */}
+        {/* Top Card: REDDOX Brand Logo + Active Service */}
         <div
           className="portal-cd"
           style={{
             margin: 0,
-            padding: "20px 20px 18px",
-            background: "rgba(255, 255, 255, 0.9)",
+            padding: "20px",
+            background: "rgba(255, 255, 255, 0.94)",
           }}
         >
           <div
@@ -561,46 +524,67 @@ function CheckInContent() {
               justifyContent: "space-between",
               gap: 10,
               flexWrap: "wrap",
-              marginBottom: 10,
+              marginBottom: 14,
+              paddingBottom: 12,
+              borderBottom: "1px solid rgba(232, 217, 191, 0.65)",
             }}
           >
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "4px 10px",
-                borderRadius: 99,
-                background: "#ecfdf5",
-                border: "1px solid #a7f3d0",
-                color: "#047857",
-                fontSize: 11,
-                fontWeight: 700,
-              }}
-            >
+            {/* REDDOX Brand Mark */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span className="portal-logo-box">
+                <Image
+                  src="/logo.png"
+                  alt="REDDOX"
+                  width={26}
+                  height={26}
+                  className="logo-img"
+                  priority
+                />
+              </span>
+              <span className="portal-brand-text" style={{ fontSize: 17 }}>
+                RED<span className="portal-brand-dox">DOX</span>
+              </span>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span
                 style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: "50%",
-                  background: "#10b981",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 10px",
+                  borderRadius: 99,
+                  background: "#ecfdf5",
+                  border: "1px solid #a7f3d0",
+                  color: "#047857",
+                  fontSize: 11,
+                  fontWeight: 700,
                 }}
-              />
-              <span>Live Attendance Check-In</span>
-            </span>
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: "50%",
+                    background: "#10b981",
+                  }}
+                />
+                <span>Live Check-In</span>
+              </span>
 
-            <span
-              style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                color: "var(--bl)",
-                background: "var(--bl2)",
-                padding: "4px 10px",
-                borderRadius: 99,
-              }}
-            >
-              {liveCount} checked in
-            </span>
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: "var(--bl)",
+                  background: "var(--bl2)",
+                  padding: "4px 10px",
+                  borderRadius: 99,
+                }}
+              >
+                {liveCount} recorded
+              </span>
+            </div>
           </div>
 
           <h1 style={{ fontSize: 22, margin: "0 0 4px" }}>{churchName}</h1>
@@ -610,7 +594,7 @@ function CheckInContent() {
           </p>
         </div>
 
-        {/* Receipt State OR Active Check-In Form */}
+        {/* Confirmation Screen OR Attendance Form */}
         {receipt ? (
           <div
             className="portal-cd"
@@ -639,9 +623,9 @@ function CheckInContent() {
               </svg>
             </div>
 
-            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Check-In Confirmed</h2>
+            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Attendance Recorded</h2>
             <p style={{ margin: "0 0 18px", color: "var(--mu)", fontSize: 14 }}>
-              Welcome to worship, <strong style={{ color: "var(--tx)" }}>{receipt.name}</strong>. Your attendance has been recorded live.
+              Welcome to worship, <strong style={{ color: "var(--tx)" }}>{receipt.name}</strong>. Your attendance has been added to the church dashboard immediately.
             </p>
 
             <div
@@ -688,7 +672,7 @@ function CheckInContent() {
                 className="portal-btn"
                 style={{ flex: "1 1 150px", justifyContent: "center" }}
               >
-                View in Attendance
+                Open Dashboard
               </Link>
             </div>
           </div>
@@ -698,7 +682,7 @@ function CheckInContent() {
             style={{
               margin: 0,
               padding: "20px",
-              background: "rgba(255, 255, 255, 0.92)",
+              background: "rgba(255, 255, 255, 0.94)",
             }}
           >
             {/* Mode Switcher */}
@@ -743,195 +727,122 @@ function CheckInContent() {
             )}
 
             {mode === "member" ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                {members.length > 0 && !showManualForm ? (
-                  <>
-                    <div className="portal-fi" style={{ marginBottom: 0 }}>
-                      <label>Find Your Name</label>
-                      <input
-                        type="text"
-                        placeholder="Search member name, department, or phone..."
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                      />
-                    </div>
-
+              <form onSubmit={handleMemberSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="portal-fi" style={{ marginBottom: 0, position: "relative" }}>
+                  <label>Full Name *</label>
+                  <input
+                    type="text"
+                    placeholder="Enter your full name"
+                    value={fullName}
+                    onFocus={() => setShowSuggestions(true)}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      setSelectedMemberId(undefined);
+                      setShowSuggestions(true);
+                      setErrorMsg("");
+                    }}
+                    required
+                  />
+                  {showSuggestions && matchingSuggestions.length > 0 && (
                     <div
                       style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 8,
-                        maxHeight: 330,
-                        overflowY: "auto",
+                        marginTop: 6,
+                        border: "1px solid var(--bd)",
+                        borderRadius: 10,
+                        background: "#ffffff",
+                        boxShadow: "0 8px 20px rgba(43, 32, 21, 0.08)",
+                        overflow: "hidden",
                       }}
                     >
-                      {filteredMembers.length > 0 ? (
-                        filteredMembers.map((m) => {
-                          const isDone =
-                            checkedMemberIds.includes(m.id) ||
-                            checkedNames.includes(m.n.toLowerCase());
-                          return (
-                            <div
-                              key={m.id}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 10,
-                                padding: "10px 12px",
-                                borderRadius: 12,
-                                border: "1px solid var(--bd)",
-                                background: isDone ? "rgba(16, 185, 129, 0.06)" : "#ffffff",
-                              }}
-                            >
-                              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                                <span
-                                  style={{
-                                    width: 34,
-                                    height: 34,
-                                    borderRadius: "50%",
-                                    background: isDone ? "#e6f4ea" : "var(--bl2)",
-                                    color: isDone ? "#137333" : "var(--bl)",
-                                    display: "grid",
-                                    placeItems: "center",
-                                    fontSize: 12,
-                                    fontWeight: 800,
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  {getInitials(m.n)}
-                                </span>
-                                <div style={{ minWidth: 0 }}>
-                                  <div
-                                    style={{
-                                      fontSize: 13.5,
-                                      fontWeight: 700,
-                                      color: "var(--tx)",
-                                      whiteSpace: "nowrap",
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
-                                    }}
-                                  >
-                                    {m.n}
-                                  </div>
-                                  <div style={{ fontSize: 11.5, color: "var(--mu)" }}>
-                                    {m.d || "General"}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <button
-                                type="button"
-                                disabled={isDone || submitting}
-                                onClick={() =>
-                                  submitMemberCheckIn({
-                                    memberId: m.id,
-                                    name: m.n,
-                                    dept: m.d || "General",
-                                    phone: m.ph,
-                                  })
-                                }
-                                className={`portal-btn sm ${isDone ? "" : "p"}`}
-                                style={
-                                  isDone
-                                    ? {
-                                        background: "#e6f4ea",
-                                        color: "#137333",
-                                        borderColor: "#a7f3d0",
-                                        cursor: "default",
-                                      }
-                                    : undefined
-                                }
-                              >
-                                {isDone ? "Checked In" : "Check In"}
-                              </button>
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--mu)", fontSize: 13 }}>
-                          No member matched &ldquo;{search}&rdquo;.
-                        </div>
-                      )}
+                      {matchingSuggestions.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedMemberId(m.id);
+                            setFullName(m.n);
+                            if (m.d) setDept(m.d);
+                            if (m.ph && m.ph !== "—") setPhone(m.ph);
+                            if (m.e && m.e !== "—") setEmail(m.e);
+                            setShowSuggestions(false);
+                          }}
+                          style={{
+                            width: "100%",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "8px 12px",
+                            border: 0,
+                            borderBottom: "1px solid rgba(232, 217, 191, 0.45)",
+                            background: "#ffffff",
+                            textAlign: "left",
+                            cursor: "pointer",
+                            fontSize: 13,
+                          }}
+                        >
+                          <strong style={{ color: "var(--tx)" }}>{m.n}</strong>
+                          <span style={{ fontSize: 11.5, color: "var(--mu)" }}>{m.d}</span>
+                        </button>
+                      ))}
                     </div>
+                  )}
+                </div>
 
-                    <button
-                      type="button"
-                      className="portal-btn sm"
-                      style={{ alignSelf: "center" }}
-                      onClick={() => setShowManualForm(true)}
-                    >
-                      Name not listed? Enter manually
-                    </button>
-                  </>
-                ) : (
-                  <form onSubmit={handleManualMemberSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div className="portal-fi" style={{ marginBottom: 0 }}>
-                      <label>Your Full Name *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Sister Kelechi Okon"
-                        value={manualName}
-                        onChange={(e) => setManualName(e.target.value)}
-                      />
-                    </div>
+                <div className="portal-fi" style={{ marginBottom: 0 }}>
+                  <label>Phone Number</label>
+                  <input
+                    type="tel"
+                    placeholder="e.g. 0803 123 4567"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
 
-                    <div className="portal-fi" style={{ marginBottom: 0 }}>
-                      <label>Department / Unit</label>
-                      <select
-                        value={manualDept}
-                        onChange={(e) => setManualDept(e.target.value)}
-                      >
-                        <option value="General / Sanctuary">General / Sanctuary</option>
-                        <option value="Choir">Choir</option>
-                        <option value="Ushering">Ushering</option>
-                        <option value="Children">Children</option>
-                        <option value="Media">Media</option>
-                        <option value="Prayer">Prayer</option>
-                      </select>
-                    </div>
+                <div className="portal-fi" style={{ marginBottom: 0 }}>
+                  <label>Department / Ministry Unit</label>
+                  <select value={dept} onChange={(e) => setDept(e.target.value)}>
+                    <option value="General / Sanctuary">General / Sanctuary</option>
+                    <option value="Choir">Choir</option>
+                    <option value="Ushering">Ushering</option>
+                    <option value="Children">Children</option>
+                    <option value="Media">Media</option>
+                    <option value="Prayer">Prayer</option>
+                    <option value="Youth">Youth</option>
+                  </select>
+                </div>
 
-                    <div className="portal-fi" style={{ marginBottom: 0 }}>
-                      <label>Phone Number (Optional)</label>
-                      <input
-                        type="tel"
-                        placeholder="0803 123 4567"
-                        value={manualPhone}
-                        onChange={(e) => setManualPhone(e.target.value)}
-                      />
-                    </div>
+                <div className="portal-fi" style={{ marginBottom: 0 }}>
+                  <label>Email Address (Optional)</label>
+                  <input
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
 
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="portal-btn p"
-                      style={{ width: "100%", justifyContent: "center", height: 44 }}
-                    >
-                      {submitting ? "Recording..." : "Confirm Member Check-In"}
-                    </button>
-
-                    {members.length > 0 && (
-                      <button
-                        type="button"
-                        className="portal-btn sm"
-                        style={{ alignSelf: "center" }}
-                        onClick={() => setShowManualForm(false)}
-                      >
-                        Back to member search
-                      </button>
-                    )}
-                  </form>
-                )}
-              </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="portal-btn p"
+                  style={{ width: "100%", justifyContent: "center", height: 46, marginTop: 4 }}
+                >
+                  {submitting ? "Submitting Attendance..." : "Submit Attendance"}
+                </button>
+              </form>
             ) : (
               <form onSubmit={handleVisitorSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 <div className="portal-fi" style={{ marginBottom: 0 }}>
                   <label>Full Name *</label>
                   <input
                     type="text"
-                    placeholder="e.g. Brother David Adewale"
+                    placeholder="Enter your full name"
                     value={visName}
-                    onChange={(e) => setVisName(e.target.value)}
+                    onChange={(e) => {
+                      setVisName(e.target.value);
+                      setErrorMsg("");
+                    }}
+                    required
                   />
                 </div>
 
@@ -941,7 +852,11 @@ function CheckInContent() {
                     type="tel"
                     placeholder="0803 123 4567"
                     value={visPhone}
-                    onChange={(e) => setVisPhone(e.target.value)}
+                    onChange={(e) => {
+                      setVisPhone(e.target.value);
+                      setErrorMsg("");
+                    }}
+                    required
                   />
                 </div>
 
@@ -969,7 +884,7 @@ function CheckInContent() {
                   <label>Invited By (Optional)</label>
                   <input
                     type="text"
-                    placeholder="Friend name or social media"
+                    placeholder="Friend name or outreach"
                     value={visInvitedBy}
                     onChange={(e) => setVisInvitedBy(e.target.value)}
                   />
@@ -979,7 +894,7 @@ function CheckInContent() {
                   <label>Prayer Request / Note (Optional)</label>
                   <input
                     type="text"
-                    placeholder="How can we pray for you?"
+                    placeholder="How can we pray with you today?"
                     value={visNotes}
                     onChange={(e) => setVisNotes(e.target.value)}
                   />
@@ -989,20 +904,14 @@ function CheckInContent() {
                   type="submit"
                   disabled={submitting}
                   className="portal-btn p"
-                  style={{ width: "100%", justifyContent: "center", height: 44 }}
+                  style={{ width: "100%", justifyContent: "center", height: 46, marginTop: 4 }}
                 >
-                  {submitting ? "Submitting..." : "Complete Visitor Check-In"}
+                  {submitting ? "Submitting Attendance..." : "Submit Visitor Attendance"}
                 </button>
               </form>
             )}
           </div>
         )}
-
-        <div style={{ textAlign: "center", fontSize: 12, color: "var(--mu)" }}>
-          <Link href="/portal#attendance" style={{ color: "var(--bl)", fontWeight: 600 }}>
-            &larr; Open Admin Attendance Dashboard
-          </Link>
-        </div>
       </div>
     </div>
   );

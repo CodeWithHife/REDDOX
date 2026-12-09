@@ -622,7 +622,7 @@ function CheckInContent() {
               </svg>
             </div>
 
-            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Signed In &amp; Confirmed</h2>
+            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Attendance Confirmed</h2>
             <p style={{ margin: "0 0 18px", color: "var(--mu)", fontSize: 14 }}>
               Welcome to worship, <strong style={{ color: "var(--tx)" }}>{receipt.name}</strong>.
             </p>
@@ -687,25 +687,9 @@ function CheckInContent() {
                 <span>You are all checked in</span>
               </button>
 
-              <p style={{ margin: "2px 0 4px", fontSize: 13.5, color: "var(--tx)", fontWeight: 600 }}>
+              <p style={{ margin: "2px 0 0", fontSize: 13.5, color: "var(--tx)", fontWeight: 600 }}>
                 Thank you for worshipping with us today. God bless you!
               </p>
-
-              <button
-                type="button"
-                onClick={() => setReceipt(null)}
-                style={{
-                  border: 0,
-                  background: "none",
-                  color: "var(--bl)",
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                }}
-              >
-                Check in another person
-              </button>
             </div>
           </div>
         ) : (

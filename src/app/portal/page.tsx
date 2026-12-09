@@ -327,6 +327,14 @@ function SvgIcon({ name, className = "portal-i" }: { name: string; className?: s
           <line x1="6" y1="6" x2="18" y2="18" />
         </svg>
       );
+    case "print":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="6 9 6 2 18 2 18 9" />
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+          <rect x="6" y="14" width="12" height="8" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -1357,11 +1365,14 @@ export default function ReddoxPortalDashboard() {
 
             {activeView === "reports" && (
               <ReportsView
+                churchName={currentChurch.n}
                 members={members}
                 sessions={sessions}
                 events={events}
                 giving={giving}
-                onExport={() => showToast("Exporting executive summary report…")}
+                expenses={expenses}
+                visitors={visitors}
+                onExport={(msg?: string) => showToast(msg || "Executive report downloaded.")}
               />
             )}
 
@@ -1386,6 +1397,7 @@ export default function ReddoxPortalDashboard() {
 
             {activeView === "notifications" && (
               <NotificationsView
+                churchName={currentChurch.n}
                 notifications={notifications}
                 notifPrefs={notifPrefs}
                 onMarkAllRead={() => {
@@ -4644,114 +4656,407 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       /* =====================================================================
          VIEW 8: REPORTS & ANALYTICS
          ===================================================================== */
-      function ReportsView({members, sessions, events, giving, onExport}: any) {
-  const memberCount = members.length;
-  const totalGiving = giving.reduce((acc: number, g: any) => acc + g.a, 0);
-      const avgAttendance = sessions.length
-      ? Math.round(
-      sessions.reduce((acc: number, s: any) => {
-        const total = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
-        if (!memberCount) return acc + (total > 0 ? 100 : 0);
-        return acc + Math.min(100, (total / memberCount) * 100);
-      }, 0) / sessions.length
-      )
-      : 0;
+      function ReportsView({
+        churchName = "Grace Chapel",
+        members = [],
+        sessions = [],
+        events = [],
+        giving = [],
+        expenses = [],
+        visitors = [],
+        onExport,
+      }: any) {
+        const [range, setRange] = useState<"recent" | "all">("recent");
 
-  const sixMonthGrowth = [
-    Math.max(0, memberCount - 5),
-    Math.max(0, memberCount - 4),
-    Math.max(0, memberCount - 3),
-    Math.max(0, memberCount - 2),
-    Math.max(0, memberCount - 1),
-    memberCount,
-  ];
+        const memberCount = members.length;
+        const activeCount = members.filter((m: any) => !m.st || m.st === "Active").length;
 
-      return (
-      <>
-        <div className="portal-hd">
-          <div>
-            <h1>Reports &amp; Analytics</h1>
-            <p>Sunday attendance trends, congregation growth, and ministry health</p>
-          </div>
-          <div className="portal-acts">
-            <button onClick={onExport} className="portal-btn">
-              Export
-            </button>
-          </div>
-        </div>
+        const sessionRows = useMemo(() => {
+          const list = range === "recent" ? sessions.slice(0, 6) : sessions;
+          return list.map((s: any) => {
+            const manual = s.p?.length || 0;
+            const qr = s.qrScans?.length || 0;
+            const vis = s.visitors?.length || 0;
+            const total = manual + qr + vis;
+            const pct = memberCount
+              ? Math.min(100, Math.round((total / memberCount) * 100))
+              : total > 0
+                ? 100
+                : 0;
+            return {
+              id: s.id,
+              title: s.n || "Sunday Service",
+              category: s.category || "Service",
+              date: s.d || "Today",
+              preacher: s.preacher || "Pastor in charge",
+              manual,
+              qr,
+              vis,
+              total,
+              pct,
+            };
+          });
+        }, [sessions, range, memberCount]);
 
-        <div className="portal-gs">
-          <div className="portal-cd portal-st">
-            <small>Total Members</small>
-            <b>{memberCount}</b>
-          </div>
-          <div className="portal-cd portal-st">
-            <small>Average Attendance</small>
-            <b>{avgAttendance}%</b>
-          </div>
-          <div className="portal-cd portal-st">
-            <small>Events Held</small>
-            <b>{events.length}</b>
-          </div>
-          <div className="portal-cd portal-st">
-            <small>Giving Recorded</small>
-            <b>{formatNaira(totalGiving)}</b>
-          </div>
-        </div>
+        const avgHeadcount = sessionRows.length
+          ? Math.round(sessionRows.reduce((acc: number, s: any) => acc + s.total, 0) / sessionRows.length)
+          : 0;
 
-      <div className="portal-g2">
-        <div className="portal-cd">
-          <h3>Member growth (last 6 months)</h3>
-          <div className="portal-ch">
-            {sixMonthGrowth.map((v, i) => (
-              <div key={i}>
-                <i
-                  style={
-                    {
-                      "--h": `${memberCount ? Math.max(8, Math.round((v / memberCount) * 100)) : 8}%`,
-                      animationDelay: `${i * 70}ms`,
-                    } as React.CSSProperties
-                  }
-                  data-v={`${v} members`}
-                />
-                <span>M{i + 1}</span>
+        const avgAttendance = sessionRows.length
+          ? Math.round(sessionRows.reduce((acc: number, s: any) => acc + s.pct, 0) / sessionRows.length)
+          : 0;
+
+        const totalGiving = giving.reduce((acc: number, g: any) => acc + (Number(g.a) || 0), 0);
+        const totalExpenses = expenses.reduce((acc: number, ex: any) => acc + (Number(ex.a) || 0), 0);
+        const netBalance = totalGiving - totalExpenses;
+
+        const deptBreakdown = useMemo(() => {
+          const counts: Record<string, number> = {};
+          members.forEach((m: any) => {
+            const dept = m.d || "General";
+            counts[dept] = (counts[dept] || 0) + 1;
+          });
+          return Object.entries(counts)
+            .map(([dept, count]) => ({
+              dept,
+              count,
+              pct: memberCount ? Math.round((count / memberCount) * 100) : 0,
+            }))
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 6);
+        }, [members, memberCount]);
+
+        const givingByType = useMemo(() => {
+          const totals: Record<string, number> = {};
+          giving.forEach((g: any) => {
+            const cat = g.c || "Offering";
+            totals[cat] = (totals[cat] || 0) + (Number(g.a) || 0);
+          });
+          return Object.entries(totals)
+            .map(([category, amount]) => ({
+              category,
+              amount,
+              pct: totalGiving ? Math.round((amount / totalGiving) * 100) : 0,
+            }))
+            .sort((a, b) => b.amount - a.amount);
+        }, [giving, totalGiving]);
+
+        const contactedOrJoinedVisitors = visitors.filter(
+          (v: any) => v.s === "Contacted" || v.s === "Became member"
+        ).length;
+        const visitorRate = visitors.length
+          ? Math.round((contactedOrJoinedVisitors / visitors.length) * 100)
+          : 0;
+
+        const handleDownloadReportCSV = () => {
+          const lines: string[][] = [
+            ["REDDOX EXECUTIVE MINISTRY REPORT", churchName, new Date().toLocaleDateString()],
+            [],
+            ["KEY METRICS"],
+            ["Total Members", String(memberCount)],
+            ["Active Members", String(activeCount)],
+            ["Average Service Attendance", `${avgAttendance}% (${avgHeadcount} worshippers)`],
+            ["First-Time Visitors", `${visitors.length} (${visitorRate}% followed up)`],
+            ["Events Recorded", String(events.length)],
+            ["Total Giving", formatNaira(totalGiving)],
+            ["Total Expenses", formatNaira(totalExpenses)],
+            ["Net Ministry Balance", formatNaira(netBalance)],
+            [],
+            ["SERVICE ATTENDANCE BREAKDOWN"],
+            ["Service", "Date", "Manual", "QR Check-In", "Visitors", "Total", "Turnout %"],
+            ...sessionRows.map((s: any) => [
+              s.title,
+              s.date,
+              String(s.manual),
+              String(s.qr),
+              String(s.vis),
+              String(s.total),
+              `${s.pct}%`,
+            ]),
+            [],
+            ["DEPARTMENT BREAKDOWN"],
+            ["Department", "Members", "Share %"],
+            ...deptBreakdown.map((d) => [d.dept, String(d.count), `${d.pct}%`]),
+          ];
+          const csv =
+            "data:text/csv;charset=utf-8," +
+            lines.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+          const a = document.createElement("a");
+          a.href = encodeURI(csv);
+          a.download = `${churchName.toLowerCase().replace(/[^a-z0-9]/g, "_")}_executive_report.csv`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          onExport?.("Executive summary report downloaded as CSV.");
+        };
+
+        const chartSessions = [...sessionRows].reverse();
+
+        return (
+          <>
+            <div className="portal-hd">
+              <div>
+                <h1>Reports &amp; Analytics</h1>
+                <p>{churchName} &middot; Attendance performance, congregation mix, and stewardship summary</p>
               </div>
-            ))}
-          </div>
-        </div>
+              <div className="portal-acts portal-rep-acts">
+                <div className="portal-rep-range">
+                  <button
+                    type="button"
+                    className={range === "recent" ? "active" : ""}
+                    onClick={() => setRange("recent")}
+                  >
+                    Last 6 Services
+                  </button>
+                  <button
+                    type="button"
+                    className={range === "all" ? "active" : ""}
+                    onClick={() => setRange("all")}
+                  >
+                    All ({sessions.length})
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="portal-btn"
+                >
+                  <SvgIcon name="print" />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadReportCSV}
+                  className="portal-btn p"
+                >
+                  <SvgIcon name="dl" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
 
-        <div className="portal-cd">
-          <h3>Attendance by Sunday</h3>
-          <div className="portal-ch">
-            {sessions
-              .slice(0, 6)
-              .reverse()
-              .map((s: any, i: number) => {
-                const sTotal = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
-                const pct = memberCount
-                  ? Math.min(100, Math.round((sTotal / memberCount) * 100))
-                  : sTotal > 0 ? 100 : 0;
-                return (
-                  <div key={s.id || i}>
-                    <i
-                      style={
-                        {
-                          "--h": `${Math.max(pct, 5)}%`,
-                          animationDelay: `${i * 70}ms`,
-                        } as React.CSSProperties
-                      }
-                      data-v={`${pct}% (${sTotal})`}
-                    />
-                    <span>{s.d.split(" ")[1] || s.d}</span>
+            {/* 4 Executive Summary KPIs */}
+            <div className="portal-gs">
+              <div className="portal-cd portal-st">
+                <small>Congregation</small>
+                <b>{memberCount}</b>
+                <span className="portal-rep-sub">{activeCount} active &middot; {deptBreakdown.length} ministries</span>
+              </div>
+              <div className="portal-cd portal-st">
+                <small>Avg Attendance</small>
+                <b>{avgAttendance}%</b>
+                <span className="portal-rep-sub">{avgHeadcount} worshippers / service</span>
+              </div>
+              <div className="portal-cd portal-st">
+                <small>Guest Follow-Up</small>
+                <b>{visitors.length}</b>
+                <span className="portal-rep-sub">{contactedOrJoinedVisitors} followed up ({visitorRate}%)</span>
+              </div>
+              <div className="portal-cd portal-st">
+                <small>Net Stewardship</small>
+                <b style={{ color: netBalance >= 0 ? "var(--ok)" : "var(--er)" }}>
+                  {formatNaira(netBalance)}
+                </b>
+                <span className="portal-rep-sub">{formatNaira(totalGiving)} in &middot; {formatNaira(totalExpenses)} out</span>
+              </div>
+            </div>
+
+            {/* Row 1: Attendance Trend + Department Mix */}
+            <div className="portal-g2">
+              <div className="portal-cd">
+                <div className="portal-rep-card-hd">
+                  <div>
+                    <h3>Service Attendance Trend</h3>
+                    <small>Combined manual usher count, QR scans, and visitors</small>
                   </div>
-                );
-              })}
-          </div>
-        </div>
-      </div>
-      </>
-      );
-}
+                  <span className="portal-pill ok">{sessionRows.length} services</span>
+                </div>
+                {chartSessions.length ? (
+                  <>
+                    <div className="portal-ch">
+                      {chartSessions.map((s: any, i: number) => (
+                        <div key={s.id || i}>
+                          <i
+                            style={
+                              {
+                                "--h": `${Math.max(s.pct, 8)}%`,
+                                animationDelay: `${i * 60}ms`,
+                              } as React.CSSProperties
+                            }
+                            data-v={`${s.total} worshippers (${s.pct}%)`}
+                          />
+                          <span title={s.date}>{s.date.split(",")[0]}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="portal-ch-footer">
+                      <span className="portal-ch-legend-item">
+                        <span className="portal-ch-legend-dot prev" /> Previous
+                      </span>
+                      <span className="portal-ch-legend-item">
+                        <span className="portal-ch-legend-dot cur" /> Latest ({chartSessions[chartSessions.length - 1]?.total || 0})
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="portal-emp" style={{ padding: "32px 12px" }}>
+                    <p>No attendance sessions recorded yet.</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="portal-cd">
+                <div className="portal-rep-card-hd">
+                  <div>
+                    <h3>Ministry Department Breakdown</h3>
+                    <small>Active workforce distribution across departments</small>
+                  </div>
+                  <span className="portal-pill">{memberCount} total</span>
+                </div>
+                {deptBreakdown.length ? (
+                  <div className="portal-rep-bars">
+                    {deptBreakdown.map((item) => (
+                      <div key={item.dept} className="portal-rep-bar-row">
+                        <div className="portal-rep-bar-meta">
+                          <strong>{item.dept}</strong>
+                          <span>{item.count} ({item.pct}%)</span>
+                        </div>
+                        <div className="portal-rep-bar-track">
+                          <div
+                            className="portal-rep-bar-fill"
+                            style={{ width: `${Math.max(item.pct, 4)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="portal-emp" style={{ padding: "32px 12px" }}>
+                    <p>Add members to view ministry department distribution.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Row 2: Stewardship Breakdown + Service Attendance Ledger */}
+            <div className="portal-g2" style={{ marginTop: 18 }}>
+              <div className="portal-cd">
+                <div className="portal-rep-card-hd">
+                  <div>
+                    <h3>Stewardship &amp; Financial Summary</h3>
+                    <small>Income sources vs parish expenditure</small>
+                  </div>
+                  <span className={`portal-pill ${netBalance >= 0 ? "ok" : "no"}`}>
+                    {netBalance >= 0 ? "Surplus" : "Deficit"}
+                  </span>
+                </div>
+
+                <div className="portal-rep-fin-grid">
+                  <div className="portal-rep-fin-box">
+                    <small>Total Giving</small>
+                    <strong style={{ color: "var(--ok)" }}>{formatNaira(totalGiving)}</strong>
+                  </div>
+                  <div className="portal-rep-fin-box">
+                    <small>Expenses</small>
+                    <strong style={{ color: "var(--er)" }}>{formatNaira(totalExpenses)}</strong>
+                  </div>
+                </div>
+
+                {givingByType.length ? (
+                  <div className="portal-rep-bars" style={{ marginTop: 14 }}>
+                    {givingByType.map((g) => (
+                      <div key={g.category} className="portal-rep-bar-row">
+                        <div className="portal-rep-bar-meta">
+                          <strong>{g.category}</strong>
+                          <span>{formatNaira(g.amount)} ({g.pct}%)</span>
+                        </div>
+                        <div className="portal-rep-bar-track">
+                          <div
+                            className="portal-rep-bar-fill gold"
+                            style={{ width: `${Math.max(g.pct, 4)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ margin: "14px 0 0", fontSize: 13, color: "var(--mu)" }}>
+                    No giving entries recorded yet.
+                  </p>
+                )}
+              </div>
+
+              <div className="portal-cd">
+                <div className="portal-rep-card-hd">
+                  <div>
+                    <h3>Service Attendance Ledger</h3>
+                    <small>Breakdown per service across check-in channels</small>
+                  </div>
+                  <span className="portal-pill">{events.length} events held</span>
+                </div>
+
+                {sessionRows.length ? (
+                  <>
+                    <div className="portal-tw portal-desktop-only">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Service</th>
+                            <th>Manual</th>
+                            <th>QR</th>
+                            <th>Guests</th>
+                            <th>Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sessionRows.map((s: any) => (
+                            <tr key={s.id}>
+                              <td>
+                                <strong>{s.title}</strong>
+                                <small style={{ display: "block", color: "var(--mu)" }}>{s.date}</small>
+                              </td>
+                              <td>{s.manual}</td>
+                              <td>{s.qr}</td>
+                              <td>{s.vis}</td>
+                              <td>
+                                <strong>{s.total}</strong>{" "}
+                                <small style={{ color: "var(--mu)" }}>({s.pct}%)</small>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {sessionRows.map((s: any) => (
+                        <div key={s.id} className="portal-mobile-card">
+                          <div className="portal-mobile-card-top">
+                            <div>
+                              <strong style={{ display: "block", fontSize: 13.5 }}>{s.title}</strong>
+                              <small style={{ color: "var(--mu)", fontSize: 12 }}>{s.date}</small>
+                            </div>
+                            <span className="portal-pill ok">{s.total} ({s.pct}%)</span>
+                          </div>
+                          <div className="portal-rep-ledger-chips">
+                            <span>Manual: <b>{s.manual}</b></span>
+                            <span>QR: <b>{s.qr}</b></span>
+                            <span>Visitors: <b>{s.vis}</b></span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="portal-emp" style={{ padding: "28px 12px" }}>
+                    <p>No service attendance sessions logged yet.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        );
+      }
 
       /* =====================================================================
          VIEW 9: STAFF & ROLES
@@ -4923,219 +5228,277 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
 }
 
       /* =====================================================================
-         VIEW 10: NOTIFICATIONS & ALERTS (TOP-NOTCH PASTORAL HUB)
+         VIEW 10: NOTIFICATIONS & ALERTS (NOTIFICATION CENTER PANEL)
          ===================================================================== */
       function NotificationsView({
-        notifications,
-        notifPrefs,
+        churchName = "Grace Chapel",
+        notifications = [],
+        notifPrefs = {},
         onMarkAllRead,
         onTogglePref,
         onToggleRead,
         onDismiss,
         onClearAll,
-}: any) {
-  const [filter, setFilter] = useState<"all" | "unread" | "visitors" | "giving" | "events">("all");
+      }: any) {
+        const [filter, setFilter] = useState<"all" | "unread" | "visitors" | "giving" | "events">("all");
 
-  const unreadCount = notifications.filter((n: any) => n.u).length;
+        const getNotifCategory = (text: string): "visitor" | "giving" | "event" | "general" => {
+          const t = (text || "").toLowerCase();
+          if (t.includes("visitor") || t.includes("follow-up") || t.includes("guest")) return "visitor";
+          if (t.includes("gave") || t.includes("tithe") || t.includes("offering") || t.includes("recorded") || t.includes("giving")) return "giving";
+          if (t.includes("fellowship") || t.includes("service") || t.includes("event") || t.includes("study") || t.includes("vigil")) return "event";
+          return "general";
+        };
 
-  const filteredNotifications = notifications.filter((n: any) => {
-    if (filter === "unread") return n.u;
-      const t = (n.t || "").toLowerCase();
-      if (filter === "visitors") return t.includes("visitor") || t.includes("follow-up");
-      if (filter === "giving") return t.includes("gave") || t.includes("tithe") || t.includes("offering");
-      if (filter === "events") return t.includes("fellowship") || t.includes("service") || t.includes("event") || t.includes("study");
-      return true;
-  });
+        const unreadCount = notifications.filter((n: any) => n.u).length;
+        const visitorCount = notifications.filter((n: any) => getNotifCategory(n.t) === "visitor").length;
+        const givingCount = notifications.filter((n: any) => getNotifCategory(n.t) === "giving").length;
+        const eventCount = notifications.filter((n: any) => getNotifCategory(n.t) === "event").length;
+        const activeChannelsCount = Object.values(notifPrefs || {}).filter(Boolean).length;
 
-      const PREF_LABELS: Record<string, {title: string; desc: string }> = {
-        fu: {
-        title: "First-timer guest follow-up reminders",
-      desc: "Receive alerts when a newly registered guest hasn't been contacted within 48 hours",
-    },
-      ev: {
-        title: "Service headcount & calendar event alerts",
-      desc: "Daily alerts for upcoming worship services, prayer vigils, and RSVP threshold updates",
-    },
-      vi: {
-        title: "New member & visitor registrations",
-      desc: "Instant notifications whenever a newcomer is checked in via usher roster or entrance QR",
-    },
-  };
+        const filteredNotifications = notifications.filter((n: any) => {
+          if (filter === "unread") return n.u;
+          const cat = getNotifCategory(n.t);
+          if (filter === "visitors") return cat === "visitor";
+          if (filter === "giving") return cat === "giving";
+          if (filter === "events") return cat === "event";
+          return true;
+        });
 
-  const getNotifCategory = (text: string) => {
-    const t = text.toLowerCase();
-      if (t.includes("visitor") || t.includes("follow-up")) return "visitor";
-      if (t.includes("gave") || t.includes("tithe") || t.includes("offering") || t.includes("recorded")) return "giving";
-      if (t.includes("service") || t.includes("fellowship") || t.includes("event") || t.includes("study")) return "event";
-      return "general";
-  };
+        const PREF_LABELS: Record<string, { title: string; desc: string }> = {
+          fu: {
+            title: "First-timer guest follow-up reminders",
+            desc: "Receive alerts when a newly registered guest hasn't been contacted within 48 hours",
+          },
+          ev: {
+            title: "Service headcount & calendar event alerts",
+            desc: "Daily alerts for upcoming worship services, prayer vigils, and RSVP updates",
+          },
+          vi: {
+            title: "New member & visitor registrations",
+            desc: "Instant notifications whenever someone checks in via usher roster or entrance QR",
+          },
+        };
 
-  const getCategoryIcon = (cat: string) => {
-    switch (cat) {
-      case "visitor":
-      return <SvgIcon name="uplus" />;
-      case "giving":
-      return <SvgIcon name="coin" />;
-      case "event":
-      return <SvgIcon name="cal" />;
-      default:
-      return <SvgIcon name="bell" />;
-    }
-  };
+        const getCategoryIcon = (cat: string) => {
+          switch (cat) {
+            case "visitor":
+              return <SvgIcon name="uplus" />;
+            case "giving":
+              return <SvgIcon name="coin" />;
+            case "event":
+              return <SvgIcon name="cal" />;
+            default:
+              return <SvgIcon name="bell" />;
+          }
+        };
 
-      return (
-      <>
-        <div className="portal-hd">
-          <div>
-            <h1>Pastoral Alerts &amp; Notifications</h1>
-            <p>
-              Real-time ministry notifications, pastoral follow-up tasks, and congregation activity
-            </p>
-          </div>
-          <div className="portal-acts">
-            {notifications.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={onMarkAllRead}
-                  className="portal-btn"
-                  title="Mark all notifications as read"
-                >
-                  <SvgIcon name="check" />
-                  <span>Mark all read</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClearAll}
-                  className="portal-btn"
-                  title="Clear all alerts"
-                >
-                  <span>Clear all</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        const getCategoryMeta = (cat: string) => {
+          switch (cat) {
+            case "visitor":
+              return {
+                label: "Pastoral Care",
+                body: "First-time guest or visitor update ready for pastoral follow-up.",
+              };
+            case "giving":
+              return {
+                label: "Stewardship",
+                body: "Tithe or offering entry verified and recorded in parish financial ledger.",
+              };
+            case "event":
+              return {
+                label: "Service & Event",
+                body: "Service preparation and ministry schedule activity update.",
+              };
+            default:
+              return {
+                label: "System",
+                body: `Operational notice for ${churchName} administrators.`,
+              };
+          }
+        };
 
-        {/* Overview Stat KPIs */}
-        <div className="portal-gs">
-          <div className="portal-cd portal-st">
-            <small>Total Alerts</small>
-            <b>{notifications.length}</b>
-          </div>
-          <div className="portal-cd portal-st">
-            <small>Unread Notifications</small>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-              <b style={{ color: unreadCount > 0 ? "var(--rd)" : "var(--tx)" }}>{unreadCount}</b>
-              {unreadCount > 0 && <span className="portal-statement-badge deficit">Requires Attention</span>}
+        const FILTER_ITEMS: { key: typeof filter; label: string; count: number }[] = [
+          { key: "all", label: "All", count: notifications.length },
+          { key: "unread", label: "Unread", count: unreadCount },
+          { key: "visitors", label: "Visitors", count: visitorCount },
+          { key: "giving", label: "Giving", count: givingCount },
+          { key: "events", label: "Events", count: eventCount },
+        ];
+
+        return (
+          <>
+            <div className="portal-hd">
+              <div>
+                <h1>Notifications Center</h1>
+                <p>Real-time ministry alerts, guest follow-ups, and stewardship updates for {churchName}</p>
+              </div>
+              <div className="portal-acts">
+                {notifications.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onMarkAllRead}
+                      className="portal-btn"
+                      disabled={unreadCount === 0}
+                    >
+                      <SvgIcon name="check" />
+                      <span>Mark all read</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClearAll}
+                      className="portal-btn"
+                    >
+                      <SvgIcon name="trash" />
+                      <span>Clear all</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="portal-cd portal-st">
-            <small>Delivery Channels</small>
-            <b>In-App &bull; SMS Alerts</b>
-          </div>
-        </div>
-        <div className="portal-cd portal-st">
-          <small>Delivery Channels</small>
-          <b style={{ fontSize: 16, lineHeight: 1.3 }}>In-App &amp; SMS</b>
-        </div>
 
-        {/* Notifications List */}
-        <div className="portal-cd" style={{ padding: "16px" }}>
-          {filteredNotifications.length ? (
-            <div className="portal-notif-list">
-              {filteredNotifications.map((n: any) => {
-                const cat = getNotifCategory(n.t);
-                return (
-                  <div key={n.id} className={`portal-notif-card ${n.u ? "unread" : ""}`}>
-                    <div className={`portal-notif-icon-wrap ${cat}`}>
-                      {getCategoryIcon(cat)}
-                    </div>
-                    <div className="portal-notif-content">
-                      <div className="portal-notif-head">
-                        <h4 className="portal-notif-title">{n.t}</h4>
-                        <span className="portal-notif-time">{n.w}</span>
+            {/* 3-Card Summary Row */}
+            <div className="portal-notif-summary">
+              <div className="portal-cd portal-st">
+                <small>Total Notifications</small>
+                <b>{notifications.length}</b>
+              </div>
+              <div className="portal-cd portal-st">
+                <small>Unread Alerts</small>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <b style={{ color: unreadCount > 0 ? "var(--bl)" : "var(--ok)" }}>{unreadCount}</b>
+                  <span className={`portal-pill ${unreadCount > 0 ? "go" : "ok"}`}>
+                    {unreadCount > 0 ? "Needs review" : "All caught up"}
+                  </span>
+                </div>
+              </div>
+              <div className="portal-cd portal-st">
+                <small>Alert Channels</small>
+                <b>In-App &amp; SMS</b>
+                <span className="portal-rep-sub">{activeChannelsCount} of 3 rules active</span>
+              </div>
+            </div>
+
+            {/* Main Notification Inbox Panel */}
+            <div className="portal-cd portal-notif-panel">
+              <div className="portal-notif-filterbar">
+                <div className="portal-notif-filter-tabs" role="tablist" aria-label="Filter notifications">
+                  {FILTER_ITEMS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={filter === item.key}
+                      className={`portal-notif-filter-btn ${filter === item.key ? "active" : ""}`}
+                      onClick={() => setFilter(item.key)}
+                    >
+                      <span>{item.label}</span>
+                      <span className="portal-notif-filter-count">{item.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredNotifications.length ? (
+                <div className="portal-notif-list">
+                  {filteredNotifications.map((n: any) => {
+                    const cat = getNotifCategory(n.t);
+                    const meta = getCategoryMeta(cat);
+                    return (
+                      <div key={n.id} className={`portal-notif-card ${n.u ? "unread" : ""}`}>
+                        <div className={`portal-notif-icon-wrap ${cat}`}>
+                          {getCategoryIcon(cat)}
+                        </div>
+                        <div className="portal-notif-content">
+                          <div className="portal-notif-head">
+                            <div className="portal-notif-title-wrap">
+                              <h4 className="portal-notif-title">{n.t}</h4>
+                              <span className={`portal-notif-cat-tag ${cat}`}>{meta.label}</span>
+                            </div>
+                            <span className="portal-notif-time">{n.w}</span>
+                          </div>
+                          <p className="portal-notif-body">{meta.body}</p>
+                          <div className="portal-notif-actions">
+                            <button
+                              type="button"
+                              onClick={() => onToggleRead(n.id)}
+                              className="portal-notif-action-btn"
+                            >
+                              <SvgIcon name="check" />
+                              <span>{n.u ? "Mark read" : "Mark unread"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDismiss(n.id)}
+                              className="portal-notif-action-btn subtle"
+                            >
+                              <SvgIcon name="x" />
+                              <span>Dismiss</span>
+                            </button>
+                          </div>
+                        </div>
+                        {n.u && <span className="portal-notif-dot" title="Unread notification" />}
                       </div>
-                      <p className="portal-notif-body">
-                        {cat === "visitor"
-                          ? "Congregation newcomer requires personal follow-up call from pastoral care ministry."
-                          : cat === "giving"
-                            ? "Official remittance voucher generated and recorded in parish financial ledger."
-                            : cat === "event"
-                              ? "Upcoming service preparation and ministerial department coordination update."
-                              : "System operational advisory for Grace Chapel administrators."}
-                      </p>
-                      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                        {n.u && (
-                          <button
-                            type="button"
-                            onClick={() => onToggleRead(n.id)}
-                            className="portal-receipt-btn"
-                            style={{ fontSize: 11, padding: "2px 8px" }}
-                          >
-                            Mark as Read
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onDismiss(n.id)}
-                          className="portal-receipt-btn empty"
-                          style={{ fontSize: 11, padding: "2px 8px" }}
-                        >
-                          Dismiss
-                        </button>
-                      </div>
-                    </div>
-                    {n.u && <span className="portal-notif-dot" title="Unread notification" />}
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="portal-emp" style={{ padding: "40px 16px" }}>
+                  <div className="portal-ico">
+                    <SvgIcon name="bell" />
                   </div>
-                );
-              })}
+                  <h3>{filter === "all" ? "Inbox is empty" : `No ${filter} notifications`}</h3>
+                  <p>
+                    {filter === "all"
+                      ? "You're all caught up with pastoral alerts and ministry activity."
+                      : "Switch tabs above to view other notification categories."}
+                  </p>
+                  {filter !== "all" && (
+                    <button type="button" className="portal-btn sm" onClick={() => setFilter("all")}>
+                      Show all alerts
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="portal-emp" style={{ padding: "40px 16px" }}>
-              <div className="portal-ico">
-                <SvgIcon name="bell" />
-              </div>
-              <h3>No notifications here</h3>
-              <p>You're all caught up with your pastoral alerts and follow-ups.</p>
-            </div>
-          )}
-        </div>
 
-        {/* Preferences Section */}
-        <div className="portal-cd" style={{ marginTop: 18 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 8, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <SvgIcon name="gear" />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Notification Delivery Channels &amp; Rules</h3>
-              <small style={{ color: "var(--mu)" }}>Configure which alerts are routed to your pastoral team</small>
-            </div>
-          </div>
-
-          {Object.keys(PREF_LABELS).map((k) => (
-            <div key={k} className="portal-li" style={{ padding: "12px 14px" }}>
-              <div style={{ flex: 1, minWidth: 0, paddingRight: 14 }}>
-                <strong style={{ fontSize: 13.5, display: "block", color: "var(--tx)" }}>
-                  {PREF_LABELS[k].title}
-                </strong>
-                <small style={{ color: "var(--mu)", fontSize: 12, lineHeight: 1.4, display: "block", marginTop: 2 }}>
-                  {PREF_LABELS[k].desc}
-                </small>
+            {/* Notification Preferences Section */}
+            <div className="portal-cd" style={{ marginTop: 18 }}>
+              <div className="portal-rep-card-hd" style={{ marginBottom: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ width: 34, height: 34, borderRadius: 9, background: "var(--rd6)", color: "var(--bl)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <SvgIcon name="gear" />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Alert Rules &amp; Routing</h3>
+                    <small style={{ color: "var(--mu)" }}>Choose which updates trigger notifications for your pastoral team</small>
+                  </div>
+                </div>
               </div>
-              <button
-                type="button"
-                className={`portal-sw ${(notifPrefs as any)[k] ? "on" : ""}`}
-                onClick={() => onTogglePref(k)}
-                aria-label={PREF_LABELS[k].title}
-              />
+
+              {Object.keys(PREF_LABELS).map((k) => (
+                <div key={k} className="portal-li" style={{ padding: "12px 14px" }}>
+                  <div style={{ flex: 1, minWidth: 0, paddingRight: 14 }}>
+                    <strong style={{ fontSize: 13.5, display: "block", color: "var(--tx)" }}>
+                      {PREF_LABELS[k].title}
+                    </strong>
+                    <small style={{ color: "var(--mu)", fontSize: 12, lineHeight: 1.4, display: "block", marginTop: 2 }}>
+                      {PREF_LABELS[k].desc}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className={`portal-sw ${(notifPrefs as any)[k] ? "on" : ""}`}
+                    onClick={() => onTogglePref(k)}
+                    aria-label={PREF_LABELS[k].title}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </>
-      );
-}
+          </>
+        );
+      }
 
 /* =====================================================================
    VIEW 11: SETTINGS & WORKSPACE CREDENTIALS

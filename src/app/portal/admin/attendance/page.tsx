@@ -133,13 +133,25 @@ export default function AdminAttendancePage() {
                     <div className="font-semibold text-white">{r.serviceType}</div>
                     <div className="text-xs text-gray-400">{r.date}</div>
                   </td>
-                  <td className="px-6 py-4 text-xs">
-                    <div>👨 Men: <span className="font-semibold text-white">{r.men}</span></div>
-                    <div>👩 Women: <span className="font-semibold text-white">{r.women}</span></div>
+                  <td className="px-6 py-4 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <svg className="w-3.5 h-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4" /><path d="M5.5 21a6.5 6.5 0 0 1 13 0" /></svg>
+                      <span>Men: <span className="font-semibold text-white">{r.men}</span></span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <svg className="w-3.5 h-3.5 text-rose-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4" /><path d="M5.5 21a6.5 6.5 0 0 1 13 0" /></svg>
+                      <span>Women: <span className="font-semibold text-white">{r.women}</span></span>
+                    </div>
                   </td>
-                  <td className="px-6 py-4 text-xs">
-                    <div>🧑 Teens: <span className="font-semibold text-white">{r.teens}</span></div>
-                    <div>🧒 Children: <span className="font-semibold text-white">{r.children}</span></div>
+                  <td className="px-6 py-4 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <svg className="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                      <span>Teens: <span className="font-semibold text-white">{r.teens}</span></span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                      <span>Children: <span className="font-semibold text-white">{r.children}</span></span>
+                    </div>
                   </td>
                   <td className="px-6 py-4">
                     <span className="px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold">
@@ -168,9 +180,10 @@ export default function AdminAttendancePage() {
               <h3 className="text-xl font-bold text-white">Log Service Attendance</h3>
               <button
                 onClick={() => setIsLogModalOpen(false)}
-                className="text-gray-400 hover:text-white text-lg"
+                className="text-gray-400 hover:text-white p-1"
+                aria-label="Close modal"
               >
-                ✕
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
               </button>
             </div>
 

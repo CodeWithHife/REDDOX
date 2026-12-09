@@ -2093,6 +2093,7 @@ function AttendanceView({
 }: any) {
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [activeTab, setActiveTab] = useState<"manual" | "qr" | "visitor" | "reports">("manual");
+  const [isMobileTabMenuOpen, setIsMobileTabMenuOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("All");
   const [isKioskOpen, setIsKioskOpen] = useState(false);
@@ -2673,18 +2674,66 @@ _Prepared automatically by REDDOX Church Management System._`;
       {/* 3. The 4 Tri-Channel Navigation Tabs */}
       {currentSession && (
         <>
-          {/* Mobile Tab Dropdown for responsive touch navigation without sliding */}
-          <select
-            className="portal-att-nav-mobile-select"
-            value={activeTab}
-            onChange={(e) => setActiveTab(e.target.value as any)}
-            aria-label="Attendance Tracker Mode"
-          >
-            <option value="manual">📋 Manual Usher Roster ({manualCount})</option>
-            <option value="qr">📱 Entrance QR Scanner ({qrCount})</option>
-            <option value="visitor">👋 First-Time Visitors ({visitorCount})</option>
-            <option value="reports">📊 Automated Reports & Briefs</option>
-          </select>
+          {/* Mobile Tab Dropdown with crisp SVG icons for responsive touch navigation */}
+          {(() => {
+            const attendanceTabs: { id: "manual" | "qr" | "visitor" | "reports"; label: string; icon: string; count?: number }[] = [
+              { id: "manual", label: "Manual Usher Roster", icon: "users", count: manualCount },
+              { id: "qr", label: "Entrance QR Scanner", icon: "qr", count: qrCount },
+              { id: "visitor", label: "First-Time Visitors", icon: "uplus", count: visitorCount },
+              { id: "reports", label: "Automated Reports & Briefs", icon: "chart" },
+            ];
+            const currentTabMeta = attendanceTabs.find((t) => t.id === activeTab) || attendanceTabs[0];
+            return (
+              <div className="portal-att-mobile-dd">
+                <button
+                  type="button"
+                  className={`portal-att-mobile-dd-btn ${isMobileTabMenuOpen ? "open" : ""}`}
+                  onClick={() => setIsMobileTabMenuOpen((v) => !v)}
+                  aria-expanded={isMobileTabMenuOpen}
+                  aria-label="Attendance Tracker Mode"
+                >
+                  <span className="portal-att-mobile-dd-left">
+                    <SvgIcon name={currentTabMeta.icon} />
+                    <span>{currentTabMeta.label}</span>
+                    {typeof currentTabMeta.count === "number" && (
+                      <span className="portal-att-nav-badge">{currentTabMeta.count}</span>
+                    )}
+                  </span>
+                  <span className="portal-att-mobile-dd-chev">
+                    <SvgIcon name="chev" />
+                  </span>
+                </button>
+                {isMobileTabMenuOpen && (
+                  <div className="portal-att-mobile-dd-menu" role="menu">
+                    {attendanceTabs.map((tab) => {
+                      const isActive = tab.id === activeTab;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="menuitem"
+                          className={`portal-att-mobile-dd-item ${isActive ? "active" : ""}`}
+                          onClick={() => {
+                            setActiveTab(tab.id);
+                            setIsMobileTabMenuOpen(false);
+                          }}
+                        >
+                          <span className="portal-att-mobile-dd-left">
+                            <SvgIcon name={tab.icon} />
+                            <span>{tab.label}</span>
+                            {typeof tab.count === "number" && (
+                              <span className="portal-att-nav-badge">{tab.count}</span>
+                            )}
+                          </span>
+                          {isActive && <SvgIcon name="check" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="portal-att-nav">
             <button

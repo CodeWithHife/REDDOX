@@ -138,6 +138,24 @@ function SvgIcon({ name, className = "portal-i" }: { name: string; className?: s
           <path d="m6 9 6 6 6-6" />
         </svg>
       );
+    case "arr":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      );
+    case "arrowRight":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+      );
+    case "arrowLeft":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M19 12H5M11 18l-6-6 6-6" />
+        </svg>
+      );
     case "upload":
       return (
         <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -611,6 +629,7 @@ export default function ReddoxPortalDashboard() {
             const next = prev.map((s: any) => {
               if (String(s.id) !== String(currentSessionId)) return s;
               const curScans = Array.isArray(s.qrScans) ? [...s.qrScans] : [];
+              const curP = Array.isArray(s.p) ? [...s.p] : [];
               const curVis = Array.isArray(s.visitors) ? [...s.visitors] : [];
               let sessionMutated = false;
 
@@ -630,13 +649,17 @@ export default function ReddoxPortalDashboard() {
                       dept: rec.dept || "General",
                       phone: rec.phone || "",
                       time: rec.time || "Just now",
-                      device: rec.device || "QR Live Check-In",
+                      device: rec.device || "Live Check-In Link",
                     });
                     newlyAddedActivity.push({
                       t: `${rec.name} checked in via QR form (${s.category || "Service"})`,
                       w: "Just now",
                       i: getInitials(rec.name || "M"),
                     });
+                    sessionMutated = true;
+                  }
+                  if (rec.memberId !== undefined && !curP.includes(rec.memberId)) {
+                    curP.push(rec.memberId);
                     sessionMutated = true;
                   }
                 } else if (rec.mode === "visitor") {
@@ -651,7 +674,7 @@ export default function ReddoxPortalDashboard() {
                       n: rec.name,
                       ph: rec.phone || "—",
                       g: rec.gender || "Female",
-                      w: rec.invitedBy || "QR Live Check-In",
+                      w: rec.invitedBy || "Live Check-In Link",
                       dept: rec.dept || "General",
                       nt: rec.notes || "Checked in via Live Attendance Link",
                       tm: rec.time || "Just now",
@@ -673,7 +696,7 @@ export default function ReddoxPortalDashboard() {
 
               if (!sessionMutated) return s;
               changed = true;
-              return { ...s, qrScans: curScans, visitors: curVis };
+              return { ...s, qrScans: curScans, p: curP, visitors: curVis };
             });
             return changed ? next : prev;
           });
@@ -1709,6 +1732,7 @@ function DashboardView({
             <b>{attendancePct}%</b>
           </div>
           <span className="portal-st-sub">
+            {lastSession.p.length} of {memberCount} present · {lastSession.d}
             {lastSessionTotal} checked in · {lastSession.d}
           </span>
         </div>
@@ -2154,14 +2178,14 @@ function AttendanceView({
           setCustomDomainInput(clean);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const liveCheckInUrl = qrBaseUrl
     ? `${qrBaseUrl}${liveCheckInPath}`
     : typeof window !== "undefined" &&
-        window.location.hostname !== "localhost" &&
-        window.location.hostname !== "127.0.0.1"
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1"
       ? `${window.location.origin}${liveCheckInPath}`
       : liveCheckInPath;
 
@@ -2178,7 +2202,7 @@ function AttendanceView({
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -2215,7 +2239,7 @@ function AttendanceView({
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => {});
+          await videoRef.current.play().catch(() => { });
         }
 
         const BarcodeDetectorCtor = (window as unknown as {
@@ -2510,22 +2534,22 @@ _Prepared automatically by REDDOX Church Management System._`;
   return (
     <>
       {/* Page Header */}
-      <div className="portal-hd" style={{ marginBottom: 12 }}>
+      <div className="portal-hd" style={{ marginBottom: 14 }}>
         <div>
-          <h1>Attendance &amp; Service Headcount</h1>
+          <h1>Attendance &amp; Headcount</h1>
           <p>
-            Track attendance organized by service categories across Manual Roster, Entrance QR Check-Ins, and First-Time Visitors.
+            Track attendance across Roster, QR Check-In, and First-Time Visitors.
           </p>
         </div>
         <div className="portal-acts">
           <button onClick={onNewSession} className="portal-btn p">
             <SvgIcon name="plus" />
-            <span>New service session</span>
+            <span>New session</span>
           </button>
         </div>
       </div>
 
-      {/* 1. Category & Session Unified Dropdown Bar (No Horizontal Sliding or Long Queues) */}
+      {/* 1. Category & Session Unified Dropdown Bar */}
       <div className="portal-att-control-bar">
         <div className="portal-att-select-group">
           <div className="portal-att-select-field">
@@ -2571,14 +2595,9 @@ _Prepared automatically by REDDOX Church Management System._`;
             </div>
           )}
         </div>
-
-        <button onClick={onNewSession} className="portal-btn sm p" style={{ height: 42 }}>
-          <SvgIcon name="plus" />
-          <span>New Session</span>
-        </button>
       </div>
 
-      {/* 2. Streamlined Active Session Ribbon (Zero Sagging) */}
+      {/* 2. Streamlined Active Session Ribbon */}
       {currentSession ? (
         <div className="portal-att-ribbon">
           <div className="portal-att-ribbon-left">
@@ -2638,31 +2657,6 @@ _Prepared automatically by REDDOX Church Management System._`;
                 </div>
               </div>
             </div>
-
-            {/* Compact Switcher */}
-            <select
-              value={currentSession.id}
-              onChange={(e) => onSelectSession(Number(e.target.value))}
-              style={{
-                padding: "8px 12px",
-                borderRadius: 8,
-                border: "1px solid var(--bd)",
-                background: "#ffffff",
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: "var(--tx)",
-                maxWidth: 220,
-              }}
-            >
-              {filteredSessions.map((s: any) => {
-                const sTotal = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
-                return (
-                  <option key={s.id} value={s.id}>
-                    {s.n} · {s.d} ({sTotal})
-                  </option>
-                );
-              })}
-            </select>
           </div>
         </div>
       ) : (
@@ -2862,214 +2856,237 @@ _Prepared automatically by REDDOX Church Management System._`;
                   </div>
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                  <div
-                    style={{
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      background: "#fffaf2",
-                      border: "1px solid var(--bd)",
-                      fontSize: 11,
-                      color: "var(--mu)",
-                      wordBreak: "break-all",
-                      textAlign: "left",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                      <strong style={{ color: "var(--tx)" }}>Live QR Check-In URL</strong>
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingBaseUrl(!isEditingBaseUrl)}
-                        style={{
-                          border: 0,
-                          background: "none",
-                          color: "var(--bl)",
-                          fontWeight: 700,
-                          fontSize: 10.5,
-                          cursor: "pointer",
-                          padding: 0,
-                        }}
-                      >
-                        {isEditingBaseUrl ? "Close" : "Set Public URL"}
-                      </button>
-                    </div>
-                    <span>{liveCheckInUrl}</span>
-                    {isEditingBaseUrl && (
-                      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                        <input
-                          type="url"
-                          placeholder="https://your-site.vercel.app"
-                          value={customDomainInput}
-                          onChange={(e) => setCustomDomainInput(e.target.value)}
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            padding: "6px 8px",
-                            fontSize: 11.5,
-                            borderRadius: 7,
-                            border: "1px solid var(--bd)",
-                            background: "#ffffff",
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="portal-btn sm p"
-                          onClick={() => {
-                            const cleaned = customDomainInput.trim().replace(/\/+$/, "");
-                            if (!cleaned) {
-                              localStorage.removeItem("reddox_public_base_url");
-                              setIsEditingBaseUrl(false);
-                              showToast?.("Reset to network auto-detection.");
-                              return;
-                            }
-                            localStorage.setItem("reddox_public_base_url", cleaned);
-                            setQrBaseUrl(cleaned);
-                            setIsEditingBaseUrl(false);
-                            showToast?.("Public QR domain updated!");
-                          }}
-                        >
-                          Save
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <a
-                    href={liveCheckInPath}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="portal-btn sm p"
-                    style={{ width: "100%", justifyContent: "center" }}
-                  >
-                    <SvgIcon name="check" />
-                    <span>Open Live Check-In Form</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setIsCameraScannerOpen(true)}
-                    className="portal-btn sm"
-                    style={{ width: "100%", justifyContent: "center" }}
-                  >
-                    <SvgIcon name="qr" />
-                    <span>Allow Camera &amp; Scan QR</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(liveCheckInUrl);
-                      showToast?.("Live attendance link copied! Share it to take real-time attendance.");
-                    }}
-                    className="portal-btn sm"
-                    style={{ width: "100%", justifyContent: "center" }}
-                  >
-                    <SvgIcon name="copy" />
-                    <span>Copy Live Attendance Link</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsKioskOpen(true)}
-                    className="portal-btn sm"
-                    style={{ width: "100%", justifyContent: "center" }}
-                  >
-                    <SvgIcon name="pc" />
-                    <span>Launch Kiosk Mode</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Column: Fast Scan & Live Feed */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {/* Fast Scan Bar */}
-                <div className="portal-fast-scan-bar">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--tx)", display: "flex", alignItems: "center", gap: 6 }}>
-                      <SvgIcon name="zap" />
-                      <span>Usher Entrance Fast-Logger</span>
-                    </span>
-                    <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
-                      {unscannedMembers.length} not yet scanned
-                    </span>
-                  </div>
-
-                  <form onSubmit={handleSimulateQrScan} style={{ display: "flex", gap: 8 }}>
-                    <select
-                      value={selectedScanMemberId}
-                      onChange={(e) => setSelectedScanMemberId(e.target.value)}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                    <div
                       style={{
-                        flex: 1,
-                        padding: "8px 12px",
-                        borderRadius: 8,
+                        padding: "8px 10px",
+                        borderRadius: 10,
+                        background: "#fffaf2",
                         border: "1px solid var(--bd)",
-                        background: "#ffffff",
-                        fontSize: 12.5,
+                        fontSize: 11,
+                        color: "var(--mu)",
+                        wordBreak: "break-all",
+                        textAlign: "left",
                       }}
                     >
-                      <option value="">Select arriving member to fast-log...</option>
-                      {unscannedMembers.map((m: any) => (
-                        <option key={m.id} value={m.id}>
-                          {m.n} ({m.d})
-                        </option>
-                      ))}
-                    </select>
-                    <button type="submit" className="portal-btn sm p" style={{ background: "#2563eb", borderColor: "#2563eb" }}>
-                      <SvgIcon name="zap" />
-                      <span>Log Scan</span>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                        <strong style={{ color: "var(--tx)" }}>Live QR Check-In URL</strong>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingBaseUrl(!isEditingBaseUrl)}
+                          style={{
+                            border: 0,
+                            background: "none",
+                            color: "var(--bl)",
+                            fontWeight: 700,
+                            fontSize: 10.5,
+                            cursor: "pointer",
+                            padding: 0,
+                          }}
+                        >
+                          {isEditingBaseUrl ? "Close" : "Set Public URL"}
+                        </button>
+                      </div>
+                      <span>{liveCheckInUrl}</span>
+                      {isEditingBaseUrl && (
+                        <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                          <input
+                            type="url"
+                            placeholder="https://your-site.vercel.app"
+                            value={customDomainInput}
+                            onChange={(e) => setCustomDomainInput(e.target.value)}
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              padding: "6px 8px",
+                              fontSize: 11.5,
+                              borderRadius: 7,
+                              border: "1px solid var(--bd)",
+                              background: "#ffffff",
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="portal-btn sm p"
+                            onClick={() => {
+                              const cleaned = customDomainInput.trim().replace(/\/+$/, "");
+                              if (!cleaned) {
+                                localStorage.removeItem("reddox_public_base_url");
+                                setIsEditingBaseUrl(false);
+                                showToast?.("Reset to network auto-detection.");
+                                return;
+                              }
+                              localStorage.setItem("reddox_public_base_url", cleaned);
+                              setQrBaseUrl(cleaned);
+                              setIsEditingBaseUrl(false);
+                              showToast?.("Public QR domain updated!");
+                            }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <a
+                      href={liveCheckInPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="portal-btn sm p"
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      <SvgIcon name="check" />
+                      <span>Open Live Check-In Form</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setIsCameraScannerOpen(true)}
+                      className="portal-btn sm"
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      <SvgIcon name="qr" />
+                      <span>Allow Camera &amp; Scan QR</span>
                     </button>
-                  </form>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(liveCheckInUrl);
+                        showToast?.("Live attendance link copied! Share it to take real-time attendance.");
+                      }}
+                      className="portal-btn sm"
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      <SvgIcon name="copy" />
+                      <span>Copy Live Attendance Link</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsKioskOpen(true)}
+                      className="portal-btn sm"
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      <SvgIcon name="pc" />
+                      <span>Launch Kiosk Mode</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Scanned Attendees Feed */}
-                <div className="portal-cd" style={{ padding: "14px 16px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                    <h4 style={{ margin: 0, fontSize: 14 }}>
-                      Live Scanned Feed ({qrCount})
-                    </h4>
-                    <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
-                      Real-time digital check-in records
-                    </span>
+                {/* Right Column: Fast Scan & Live Feed */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {/* Fast Scan Bar */}
+                  <div className="portal-fast-scan-bar">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--tx)", display: "flex", alignItems: "center", gap: 6 }}>
+                        <SvgIcon name="zap" />
+                        <span>Usher Entrance Fast-Logger</span>
+                      </span>
+                      <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
+                        {unscannedMembers.length} not yet scanned
+                      </span>
+                    </div>
+
+                    <form onSubmit={handleSimulateQrScan} style={{ display: "flex", gap: 8 }}>
+                      <select
+                        value={selectedScanMemberId}
+                        onChange={(e) => setSelectedScanMemberId(e.target.value)}
+                        style={{
+                          flex: 1,
+                          padding: "8px 12px",
+                          borderRadius: 8,
+                          border: "1px solid var(--bd)",
+                          background: "#ffffff",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <option value="">Select arriving member to fast-log...</option>
+                        {unscannedMembers.map((m: any) => (
+                          <option key={m.id} value={m.id}>
+                            {m.n} ({m.d})
+                          </option>
+                        ))}
+                      </select>
+                      <button type="submit" className="portal-btn sm p" style={{ background: "#2563eb", borderColor: "#2563eb" }}>
+                        <SvgIcon name="zap" />
+                        <span>Log Scan</span>
+                      </button>
+                    </form>
                   </div>
 
-                  {qrList.length > 0 ? (
-                    <div style={{ overflowX: "auto" }}>
-                      <table style={{ width: "100%", textAlign: "left", fontSize: 12.5, borderCollapse: "collapse" }}>
-                        <thead>
-                          <tr style={{ borderBottom: "1px solid var(--bd)", color: "var(--mu)" }}>
-                            <th style={{ padding: "6px 8px" }}>Member Name</th>
-                            <th style={{ padding: "6px 8px" }}>Check-In Time</th>
-                            <th style={{ padding: "6px 8px" }}>Channel</th>
-                            <th style={{ padding: "6px 8px", textAlign: "right" }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {qrList.map((q: any) => (
-                            <tr key={q.id} style={{ borderBottom: "1px solid rgba(0, 0, 0, 0.04)" }}>
-                              <td style={{ padding: "8px", fontWeight: 700, color: "var(--tx)" }}>
-                                {q.name}
-                              </td>
-                              <td style={{ padding: "8px", color: "var(--mu)" }}>
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                  <SvgIcon name="clock" />
-                                  <span>{q.time || "Recent"}</span>
-                                </span>
-                              </td>
-                              <td style={{ padding: "8px" }}>
-                                <span style={{ fontSize: 11, padding: "2px 7px", borderRadius: 99, background: "rgba(37, 99, 235, 0.08)", color: "#2563eb", fontWeight: 600 }}>
-                                  {q.device || "Mobile QR"}
-                                </span>
-                              </td>
-                              <td style={{ padding: "8px", textAlign: "right" }}>
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveQrScan(q.id)}
-                                  style={{ background: "transparent", border: 0, color: "var(--er)", cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}
-                                >
-                                  Remove
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                  {/* Scanned Attendees Feed */}
+                  <div className="portal-cd" style={{ padding: "14px 16px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                      <h4 style={{ margin: 0, fontSize: 14 }}>
+                        Live Scanned Feed ({qrCount})
+                      </h4>
+                      <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
+                        Real-time digital check-in records
+                      </span>
                     </div>
+
+                    {qrList.length > 0 ? (
+                    <>
+                      <div className="portal-desktop-only" style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", textAlign: "left", fontSize: 12.5, borderCollapse: "collapse" }}>
+                          <thead>
+                            <tr style={{ borderBottom: "1px solid var(--bd)", color: "var(--mu)" }}>
+                              <th style={{ padding: "6px 8px" }}>Member Name</th>
+                              <th style={{ padding: "6px 8px" }}>Check-In Time</th>
+                              <th style={{ padding: "6px 8px" }}>Channel</th>
+                              <th style={{ padding: "6px 8px", textAlign: "right" }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {qrList.map((q: any) => (
+                              <tr key={q.id} style={{ borderBottom: "1px solid rgba(0, 0, 0, 0.04)" }}>
+                                <td style={{ padding: "8px", fontWeight: 700, color: "var(--tx)" }}>
+                                  {q.name}
+                                </td>
+                                <td style={{ padding: "8px", color: "var(--mu)" }}>
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                    <SvgIcon name="clock" />
+                                    <span>{q.time || "Recent"}</span>
+                                  </span>
+                                </td>
+                                <td style={{ padding: "8px" }}>
+                                  <span style={{ fontSize: 11, padding: "2px 7px", borderRadius: 99, background: "rgba(37, 99, 235, 0.08)", color: "#2563eb", fontWeight: 600 }}>
+                                    {q.device || "Mobile QR"}
+                                  </span>
+                                </td>
+                                <td style={{ padding: "8px", textAlign: "right" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoveQrScan(q.id)}
+                                    style={{ background: "transparent", border: 0, color: "var(--er)", cursor: "pointer", fontSize: 11.5, fontWeight: 600 }}
+                                  >
+                                    Remove
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {qrList.map((q: any) => (
+                          <div key={q.id} className="portal-mobile-card">
+                            <div className="portal-mobile-card-top">
+                              <div>
+                                <strong style={{ fontSize: 13.5, color: "var(--tx)", display: "block" }}>{q.name}</strong>
+                                <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
+                                  {q.time || "Recent"} &middot; {q.device || "Mobile QR"}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveQrScan(q.id)}
+                                style={{ background: "transparent", border: 0, color: "var(--er)", cursor: "pointer", fontSize: 12, fontWeight: 700, padding: "4px 6px" }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
                   ) : (
                     <div className="portal-emp" style={{ padding: "20px 16px" }}>
                       <div className="portal-ico" style={{ margin: "0 auto 8px" }}>
@@ -3086,311 +3103,311 @@ _Prepared automatically by REDDOX Church Management System._`;
             </div>
           )}
 
-          {/* =========================================================
+              {/* =========================================================
               TAB 3: VISITOR ATTENDANCE (2-COLUMN CLEAN GRID)
               ========================================================= */}
-          {activeTab === "visitor" && (
-            <div className="portal-att-2col">
-              {/* Left Column: Clean Visitor Registration Form */}
-              <div className="portal-cd" style={{ padding: "16px" }}>
-                <h3 style={{ margin: "0 0 2px", fontSize: 15 }}>Register First-Time Visitor</h3>
-                <p style={{ margin: "0 0 12px", color: "var(--mu)", fontSize: 12 }}>
-                  For {currentSession.category}.
-                </p>
-
-                <form onSubmit={handleRegisterVisitor} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {visError && (
-                    <div style={{ padding: "6px 10px", background: "rgba(179, 38, 30, 0.08)", border: "1px solid var(--er)", borderRadius: 8, color: "var(--er)", fontSize: 12 }}>
-                      {visError}
-                    </div>
-                  )}
-
-                  <div className="portal-fi" style={{ margin: 0 }}>
-                    <label style={{ fontSize: 11 }}>Full Name *</label>
-                    <input
-                      placeholder="e.g. Sister Grace Adeleke"
-                      value={visName}
-                      onChange={(e) => setVisName(e.target.value)}
-                      style={{ padding: "8px 10px", fontSize: 12.5 }}
-                    />
-                  </div>
-
-                  <div className="portal-fi" style={{ margin: 0 }}>
-                    <label style={{ fontSize: 11 }}>Phone Number *</label>
-                    <input
-                      placeholder="e.g. 0803 123 4567"
-                      value={visPhone}
-                      onChange={(e) => setVisPhone(e.target.value)}
-                      style={{ padding: "8px 10px", fontSize: 12.5 }}
-                    />
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <div className="portal-fi" style={{ margin: 0 }}>
-                      <label style={{ fontSize: 11 }}>Gender</label>
-                      <select value={visGender} onChange={(e) => setVisGender(e.target.value)} style={{ padding: "8px 10px", fontSize: 12.5 }}>
-                        <option value="Female">Female</option>
-                        <option value="Male">Male</option>
-                      </select>
-                    </div>
-                    <div className="portal-fi" style={{ margin: 0 }}>
-                      <label style={{ fontSize: 11 }}>Interest</label>
-                      <select value={visDept} onChange={(e) => setVisDept(e.target.value)} style={{ padding: "8px 10px", fontSize: 12.5 }}>
-                        <option value="Choir">Choir</option>
-                        <option value="Ushering">Ushering</option>
-                        <option value="Youth">Youth</option>
-                        <option value="Media">Media</option>
-                        <option value="General">General</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="portal-fi" style={{ margin: 0 }}>
-                    <label style={{ fontSize: 11 }}>Invited By / Source</label>
-                    <input
-                      placeholder="e.g. Brother Samuel / Outreach"
-                      value={visInvitedBy}
-                      onChange={(e) => setVisInvitedBy(e.target.value)}
-                      style={{ padding: "8px 10px", fontSize: 12.5 }}
-                    />
-                  </div>
-
-                  <div className="portal-fi" style={{ margin: 0 }}>
-                    <label style={{ fontSize: 11 }}>Prayer Request / Notes</label>
-                    <input
-                      placeholder="e.g. Praying for employment breakthrough"
-                      value={visNotes}
-                      onChange={(e) => setVisNotes(e.target.value)}
-                      style={{ padding: "8px 10px", fontSize: 12.5 }}
-                    />
-                  </div>
-
-                  <button type="submit" className="portal-btn sm p" style={{ marginTop: 4, justifyContent: "center" }}>
-                    <SvgIcon name="uplus" />
-                    <span>Register Visitor</span>
-                  </button>
-                </form>
-              </div>
-
-              {/* Right Column: Registered Visitors List */}
-              <div className="portal-cd" style={{ padding: "16px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: 14 }}>
-                      Visitors Welcomed ({visitorCount})
-                    </h4>
-                    <p style={{ margin: "2px 0 0", color: "var(--mu)", fontSize: 12 }}>
-                      Recorded for {currentSession.d}.
+              {activeTab === "visitor" && (
+                <div className="portal-att-2col">
+                  {/* Left Column: Clean Visitor Registration Form */}
+                  <div className="portal-cd" style={{ padding: "16px" }}>
+                    <h3 style={{ margin: "0 0 2px", fontSize: 15 }}>Register First-Time Visitor</h3>
+                    <p style={{ margin: "0 0 12px", color: "var(--mu)", fontSize: 12 }}>
+                      For {currentSession.category}.
                     </p>
-                  </div>
-                </div>
 
-                {visitorList.length > 0 ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {visitorList.map((vis: any) => (
-                      <div key={vis.id} className="portal-vis-card">
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <span
-                            style={{
-                              width: 32,
-                              height: 32,
-                              borderRadius: "50%",
-                              background: "var(--rd2)",
-                              color: "var(--rd)",
-                              display: "grid",
-                              placeItems: "center",
-                              fontWeight: 800,
-                              fontSize: 12,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {getInitials(vis.n)}
-                          </span>
-                          <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                              <strong style={{ fontSize: 13, color: "var(--tx)" }}>{vis.n}</strong>
-                              <span style={{ fontSize: 10.5, padding: "1px 6px", borderRadius: 99, background: "rgba(184, 134, 45, 0.12)", color: "var(--rd)", fontWeight: 700 }}>
-                                {vis.g || "Guest"}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: 11.5, color: "var(--mu)", marginTop: 1, display: "flex", alignItems: "center", gap: 8 }}>
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                                <SvgIcon name="ph" />
-                                <span>{vis.ph}</span>
-                              </span>
-                              <span>·</span>
-                              <span>Invited by: <strong>{vis.w || "Walk-in"}</strong></span>
-                            </div>
-                            {vis.nt && (
-                              <div style={{ fontSize: 11.5, color: "var(--tx)", fontStyle: "italic", marginTop: 2 }}>
-                                &ldquo;{vis.nt}&rdquo;
-                              </div>
-                            )}
-                          </div>
+                    <form onSubmit={handleRegisterVisitor} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {visError && (
+                        <div style={{ padding: "6px 10px", background: "rgba(179, 38, 30, 0.08)", border: "1px solid var(--er)", borderRadius: 8, color: "var(--er)", fontSize: 12 }}>
+                          {visError}
                         </div>
+                      )}
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <button
-                            type="button"
-                            onClick={() => handleSendWelcome(vis)}
-                            className="portal-btn sm"
-                            style={{ color: "#059669", borderColor: "rgba(5, 150, 105, 0.3)", padding: "4px 8px", fontSize: 11.5 }}
-                          >
-                            <SvgIcon name="msg" />
-                            <span>WhatsApp Welcome</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveSessionVisitor(vis.id)}
-                            style={{ background: "transparent", border: 0, color: "var(--er)", cursor: "pointer", fontSize: 14, padding: "4px 6px" }}
-                            title="Remove visitor"
-                          >
-                            <SvgIcon name="x" />
-                          </button>
+                      <div className="portal-fi" style={{ margin: 0 }}>
+                        <label style={{ fontSize: 11 }}>Full Name *</label>
+                        <input
+                          placeholder="e.g. Sister Grace Adeleke"
+                          value={visName}
+                          onChange={(e) => setVisName(e.target.value)}
+                          style={{ padding: "8px 10px", fontSize: 12.5 }}
+                        />
+                      </div>
+
+                      <div className="portal-fi" style={{ margin: 0 }}>
+                        <label style={{ fontSize: 11 }}>Phone Number *</label>
+                        <input
+                          placeholder="e.g. 0803 123 4567"
+                          value={visPhone}
+                          onChange={(e) => setVisPhone(e.target.value)}
+                          style={{ padding: "8px 10px", fontSize: 12.5 }}
+                        />
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <div className="portal-fi" style={{ margin: 0 }}>
+                          <label style={{ fontSize: 11 }}>Gender</label>
+                          <select value={visGender} onChange={(e) => setVisGender(e.target.value)} style={{ padding: "8px 10px", fontSize: 12.5 }}>
+                            <option value="Female">Female</option>
+                            <option value="Male">Male</option>
+                          </select>
+                        </div>
+                        <div className="portal-fi" style={{ margin: 0 }}>
+                          <label style={{ fontSize: 11 }}>Interest</label>
+                          <select value={visDept} onChange={(e) => setVisDept(e.target.value)} style={{ padding: "8px 10px", fontSize: 12.5 }}>
+                            <option value="Choir">Choir</option>
+                            <option value="Ushering">Ushering</option>
+                            <option value="Youth">Youth</option>
+                            <option value="Media">Media</option>
+                            <option value="General">General</option>
+                          </select>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="portal-emp" style={{ padding: "20px 16px" }}>
-                    <div className="portal-ico" style={{ margin: "0 auto 8px" }}>
-                      <SvgIcon name="users" />
-                    </div>
-                    <h4 style={{ margin: "0 0 4px", fontSize: 14 }}>No visitors logged yet</h4>
-                    <p style={{ margin: 0, fontSize: 12 }}>
-                      Use the registration form on the left to welcome and log first-time guests.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
 
-          {/* =========================================================
+                      <div className="portal-fi" style={{ margin: 0 }}>
+                        <label style={{ fontSize: 11 }}>Invited By / Source</label>
+                        <input
+                          placeholder="e.g. Brother Samuel / Outreach"
+                          value={visInvitedBy}
+                          onChange={(e) => setVisInvitedBy(e.target.value)}
+                          style={{ padding: "8px 10px", fontSize: 12.5 }}
+                        />
+                      </div>
+
+                      <div className="portal-fi" style={{ margin: 0 }}>
+                        <label style={{ fontSize: 11 }}>Prayer Request / Notes</label>
+                        <input
+                          placeholder="e.g. Praying for employment breakthrough"
+                          value={visNotes}
+                          onChange={(e) => setVisNotes(e.target.value)}
+                          style={{ padding: "8px 10px", fontSize: 12.5 }}
+                        />
+                      </div>
+
+                      <button type="submit" className="portal-btn sm p" style={{ marginTop: 4, justifyContent: "center" }}>
+                        <SvgIcon name="uplus" />
+                        <span>Register Visitor</span>
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Right Column: Registered Visitors List */}
+                  <div className="portal-cd" style={{ padding: "16px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: 14 }}>
+                          Visitors Welcomed ({visitorCount})
+                        </h4>
+                        <p style={{ margin: "2px 0 0", color: "var(--mu)", fontSize: 12 }}>
+                          Recorded for {currentSession.d}.
+                        </p>
+                      </div>
+                    </div>
+
+                    {visitorList.length > 0 ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {visitorList.map((vis: any) => (
+                          <div key={vis.id} className="portal-vis-card">
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <span
+                                style={{
+                                  width: 32,
+                                  height: 32,
+                                  borderRadius: "50%",
+                                  background: "var(--rd2)",
+                                  color: "var(--rd)",
+                                  display: "grid",
+                                  placeItems: "center",
+                                  fontWeight: 800,
+                                  fontSize: 12,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {getInitials(vis.n)}
+                              </span>
+                              <div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <strong style={{ fontSize: 13, color: "var(--tx)" }}>{vis.n}</strong>
+                                  <span style={{ fontSize: 10.5, padding: "1px 6px", borderRadius: 99, background: "rgba(184, 134, 45, 0.12)", color: "var(--rd)", fontWeight: 700 }}>
+                                    {vis.g || "Guest"}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 11.5, color: "var(--mu)", marginTop: 1, display: "flex", alignItems: "center", gap: 8 }}>
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                                    <SvgIcon name="ph" />
+                                    <span>{vis.ph}</span>
+                                  </span>
+                                  <span>·</span>
+                                  <span>Invited by: <strong>{vis.w || "Walk-in"}</strong></span>
+                                </div>
+                                {vis.nt && (
+                                  <div style={{ fontSize: 11.5, color: "var(--tx)", fontStyle: "italic", marginTop: 2 }}>
+                                    &ldquo;{vis.nt}&rdquo;
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => handleSendWelcome(vis)}
+                                className="portal-btn sm"
+                                style={{ color: "#059669", borderColor: "rgba(5, 150, 105, 0.3)", padding: "4px 8px", fontSize: 11.5 }}
+                              >
+                                <SvgIcon name="msg" />
+                                <span>WhatsApp Welcome</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveSessionVisitor(vis.id)}
+                                style={{ background: "transparent", border: 0, color: "var(--er)", cursor: "pointer", fontSize: 14, padding: "4px 6px" }}
+                                title="Remove visitor"
+                              >
+                                <SvgIcon name="x" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="portal-emp" style={{ padding: "20px 16px" }}>
+                        <div className="portal-ico" style={{ margin: "0 auto 8px" }}>
+                          <SvgIcon name="users" />
+                        </div>
+                        <h4 style={{ margin: "0 0 4px", fontSize: 14 }}>No visitors logged yet</h4>
+                        <p style={{ margin: 0, fontSize: 12 }}>
+                          Use the registration form on the left to welcome and log first-time guests.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* =========================================================
               TAB 4: AUTOMATIC REPORTS (THE THREE COMBINED & ANALYZED)
               ========================================================= */}
-          {activeTab === "reports" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Top Consolidated Metrics */}
-              <div className="portal-cd" style={{ padding: "16px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 16 }}>
-                      Consolidated Service Report: {currentSession.category}
-                    </h3>
-                    <p style={{ margin: "2px 0 0", color: "var(--mu)", fontSize: 12 }}>
-                      Live aggregated intelligence combining Manual Roster, Digital QR Scans, and First-Timer Harvest.
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button onClick={handleExportCSV} className="portal-btn sm">
-                      <SvgIcon name="dl" />
-                      <span>Download CSV</span>
-                    </button>
-                    <button onClick={handleCopyPastorBrief} className="portal-btn sm p">
-                      <SvgIcon name="copy" />
-                      <span>Copy Brief</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Visual Proportion Meter */}
-                <div className="portal-tri-meter-box">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "var(--mu)" }}>
-                      Tri-Channel Distribution
-                    </span>
-                    <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--tx)" }}>
-                      {totalAttendance} Total Recorded
-                    </span>
-                  </div>
-
-                  <div className="portal-tri-meter-bar">
-                    <div className="portal-tri-seg manual" style={{ width: `${manualShare}%` }} title={`Manual: ${manualCount} (${manualShare}%)`} />
-                    <div className="portal-tri-seg qr" style={{ width: `${qrShare}%` }} title={`QR: ${qrCount} (${qrShare}%)`} />
-                    <div className="portal-tri-seg visitor" style={{ width: `${visitorShare}%` }} title={`Visitors: ${visitorCount} (${visitorShare}%)`} />
-                  </div>
-
-                  <div className="portal-tri-legend">
-                    <div className="portal-tri-legend-item">
-                      <span className="portal-tri-dot manual" />
-                      <span>Manual Roster: <strong>{manualCount} ({manualShare}%)</strong></span>
+              {activeTab === "reports" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  {/* Top Consolidated Metrics */}
+                  <div className="portal-cd" style={{ padding: "16px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: 16 }}>
+                          Consolidated Service Report: {currentSession.category}
+                        </h3>
+                        <p style={{ margin: "2px 0 0", color: "var(--mu)", fontSize: 12 }}>
+                          Live aggregated intelligence combining Manual Roster, Digital QR Scans, and First-Timer Harvest.
+                        </p>
+                      </div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button onClick={handleExportCSV} className="portal-btn sm">
+                          <SvgIcon name="dl" />
+                          <span>Download CSV</span>
+                        </button>
+                        <button onClick={handleCopyPastorBrief} className="portal-btn sm p">
+                          <SvgIcon name="copy" />
+                          <span>Copy Brief</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="portal-tri-legend-item">
-                      <span className="portal-tri-dot qr" />
-                      <span>QR Scans: <strong>{qrCount} ({qrShare}%)</strong></span>
-                    </div>
-                    <div className="portal-tri-legend-item">
-                      <span className="portal-tri-dot visitor" />
-                      <span>First-Time Visitors: <strong>{visitorCount} ({visitorShare}%)</strong></span>
-                    </div>
-                  </div>
-                </div>
 
-                {/* Department Turnout Breakdown */}
-                <div style={{ marginTop: 14 }}>
-                  <h4 style={{ margin: "0 0 10px", fontSize: 13 }}>
-                    Department Turnout Breakdown (Manual Roster)
-                  </h4>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
-                    {departments.filter((d) => d !== "All").map((dept) => {
-                      const deptMembers = members.filter((m: any) => m.d === dept);
-                      const deptPresent = deptMembers.filter((m: any) => currentSession.p?.includes(m.id)).length;
-                      const deptPct = deptMembers.length ? Math.round((deptPresent / deptMembers.length) * 100) : 0;
-                      return (
-                        <div key={dept} style={{ background: "rgba(0,0,0,0.02)", border: "1px solid var(--bd)", borderRadius: 10, padding: "10px 12px" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
-                            <span>{dept}</span>
-                            <span style={{ color: deptPct > 50 ? "#059669" : "var(--mu)" }}>
-                              {deptPresent}/{deptMembers.length} ({deptPct}%)
-                            </span>
-                          </div>
-                          <div className="portal-pb" style={{ height: 6, margin: 0, background: "rgba(0,0,0,0.06)" }}>
-                            <i style={{ width: `${deptPct}%`, background: deptPct > 50 ? "#059669" : "var(--bl)" }} />
-                          </div>
+                    {/* Visual Proportion Meter */}
+                    <div className="portal-tri-meter-box">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "var(--mu)" }}>
+                          Tri-Channel Distribution
+                        </span>
+                        <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--tx)" }}>
+                          {totalAttendance} Total Recorded
+                        </span>
+                      </div>
+
+                      <div className="portal-tri-meter-bar">
+                        <div className="portal-tri-seg manual" style={{ width: `${manualShare}%` }} title={`Manual: ${manualCount} (${manualShare}%)`} />
+                        <div className="portal-tri-seg qr" style={{ width: `${qrShare}%` }} title={`QR: ${qrCount} (${qrShare}%)`} />
+                        <div className="portal-tri-seg visitor" style={{ width: `${visitorShare}%` }} title={`Visitors: ${visitorCount} (${visitorShare}%)`} />
+                      </div>
+
+                      <div className="portal-tri-legend">
+                        <div className="portal-tri-legend-item">
+                          <span className="portal-tri-dot manual" />
+                          <span>Manual Roster: <strong>{manualCount} ({manualShare}%)</strong></span>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+                        <div className="portal-tri-legend-item">
+                          <span className="portal-tri-dot qr" />
+                          <span>QR Scans: <strong>{qrCount} ({qrShare}%)</strong></span>
+                        </div>
+                        <div className="portal-tri-legend-item">
+                          <span className="portal-tri-dot visitor" />
+                          <span>First-Time Visitors: <strong>{visitorCount} ({visitorShare}%)</strong></span>
+                        </div>
+                      </div>
+                    </div>
 
-              {/* Pastor's Executive Bulletin */}
-              <div className="portal-brief-card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <div>
-                    <span style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--rd)" }}>
-                      Executive Summary
-                    </span>
-                    <h3 style={{ margin: "2px 0 0", fontSize: 15 }}>
-                      Pastor &amp; Leadership Board Briefing
-                    </h3>
+                    {/* Department Turnout Breakdown */}
+                    <div style={{ marginTop: 14 }}>
+                      <h4 style={{ margin: "0 0 10px", fontSize: 13 }}>
+                        Department Turnout Breakdown (Manual Roster)
+                      </h4>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+                        {departments.filter((d) => d !== "All").map((dept) => {
+                          const deptMembers = members.filter((m: any) => m.d === dept);
+                          const deptPresent = deptMembers.filter((m: any) => currentSession.p?.includes(m.id)).length;
+                          const deptPct = deptMembers.length ? Math.round((deptPresent / deptMembers.length) * 100) : 0;
+                          return (
+                            <div key={dept} style={{ background: "rgba(0,0,0,0.02)", border: "1px solid var(--bd)", borderRadius: 10, padding: "10px 12px" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
+                                <span>{dept}</span>
+                                <span style={{ color: deptPct > 50 ? "#059669" : "var(--mu)" }}>
+                                  {deptPresent}/{deptMembers.length} ({deptPct}%)
+                                </span>
+                              </div>
+                              <div className="portal-pb" style={{ height: 6, margin: 0, background: "rgba(0,0,0,0.06)" }}>
+                                <i style={{ width: `${deptPct}%`, background: deptPct > 50 ? "#059669" : "var(--bl)" }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyPastorBrief}
-                    className="portal-btn sm"
-                    style={{ background: "#ffffff", padding: "6px 10px", fontSize: 12 }}
-                  >
-                    <SvgIcon name="copy" />
-                    <span>Copy Brief</span>
-                  </button>
-                </div>
 
-                <div
-                  style={{
-                    background: "rgba(43, 32, 21, 0.03)",
-                    border: "1px solid var(--bd)",
-                    borderRadius: 10,
-                    padding: "12px 16px",
-                    fontFamily: "monospace",
-                    fontSize: 12,
-                    color: "var(--tx)",
-                    lineHeight: 1.5,
-                    whiteSpace: "pre-wrap",
-                  }}
-                >
-                  {`RCCG REHOBOTH CHAPEL - OFFICIAL SERVICE ATTENDANCE REPORT
+                  {/* Pastor's Executive Bulletin */}
+                  <div className="portal-brief-card">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                      <div>
+                        <span style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--rd)" }}>
+                          Executive Summary
+                        </span>
+                        <h3 style={{ margin: "2px 0 0", fontSize: 15 }}>
+                          Pastor &amp; Leadership Board Briefing
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyPastorBrief}
+                        className="portal-btn sm"
+                        style={{ background: "#ffffff", padding: "6px 10px", fontSize: 12 }}
+                      >
+                        <SvgIcon name="copy" />
+                        <span>Copy Brief</span>
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "rgba(43, 32, 21, 0.03)",
+                        border: "1px solid var(--bd)",
+                        borderRadius: 10,
+                        padding: "12px 16px",
+                        fontFamily: "monospace",
+                        fontSize: 12,
+                        color: "var(--tx)",
+                        lineHeight: 1.5,
+                        whiteSpace: "pre-wrap",
+                      }}
+                    >
+                      {`RCCG REHOBOTH CHAPEL - OFFICIAL SERVICE ATTENDANCE REPORT
 ==========================================================
 Service Category : ${currentSession.category || "Sunday Service"}
 Service Session  : ${currentSession.n}
@@ -3410,670 +3427,670 @@ ${visitorList.length > 0 ? visitorList.map((v: any, i: number) => ` [${i + 1}] $
 
 AUTOMATED SUMMARY INSIGHT:
 ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippers across the 3 channels. ${manualCount} regular members were checked in by ushers, while ${qrCount} worshippers used digital entrance QR scans. ${visitorCount} first-time visitors were welcomed into church fellowship.` : "No attendance recorded yet for this service session."}`}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* =========================================================
+          FULLSCREEN ENTRANCE KIOSK MODAL (CLEAN & EMOJI-FREE)
+          ========================================================= */}
+          {isKioskOpen && currentSession && (
+            <div className="portal-kiosk-modal" onClick={() => setIsKioskOpen(false)}>
+              <div className="portal-kiosk-card" onClick={(e) => e.stopPropagation()}>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    letterSpacing: 0.8,
+                    color: "var(--rd)",
+                    background: "var(--rd2)",
+                    padding: "4px 12px",
+                    borderRadius: 99,
+                    display: "inline-block",
+                    marginBottom: 10,
+                  }}
+                >
+                  {churchName || "Grace Chapel"} · Entrance Check-In
+                </span>
+
+                <h2 style={{ fontSize: 22, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
+                  Welcome to {currentSession.category}!
+                </h2>
+                <p style={{ margin: "0 0 16px", color: "var(--mu)", fontSize: 13 }}>
+                  Scan the code with your smartphone camera to open the check-in form instantly.
+                </p>
+
+                <div
+                  style={{
+                    display: "inline-block",
+                    background: "#ffffff",
+                    padding: 16,
+                    borderRadius: 18,
+                    border: "2px solid var(--bd)",
+                    boxShadow: "0 10px 25px rgba(0, 0, 0, 0.08)",
+                    marginBottom: 16,
+                  }}
+                >
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt={`Kiosk QR Code for ${currentSession.category}`}
+                      style={{ width: 200, height: 200, display: "block", borderRadius: 10 }}
+                    />
+                  ) : (
+                    <div style={{ width: 200, height: 200, display: "grid", placeItems: "center", color: "var(--mu)" }}>
+                      Generating QR...
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, marginBottom: 20 }}>
+                  <span style={{ fontSize: 12.5, color: "var(--mu)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <SvgIcon name="zap" />
+                    <span><strong>{qrCount}</strong> digital check-ins</span>
+                  </span>
+                  <span style={{ color: "var(--bd)" }}>|</span>
+                  <span style={{ fontSize: 12.5, color: "var(--mu)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <SvgIcon name="users" />
+                    <span>Total: <strong>{totalAttendance}</strong></span>
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, width: "100%" }}>
+                  <a
+                    href={liveCheckInPath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="portal-btn"
+                    style={{ flex: "1 1 160px", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="check" />
+                    <span>Open Live Link</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(liveCheckInUrl);
+                      showToast?.("Live check-in link copied!");
+                    }}
+                    className="portal-btn"
+                    style={{ flex: "1 1 140px", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="copy" />
+                    <span>Copy Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsKioskOpen(false)}
+                    className="portal-btn p"
+                    style={{ width: "100%", padding: "10px 16px", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="x" />
+                    <span>Close Kiosk</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* =========================================================
+          CAMERA QR SCANNER MODAL (ALLOW CAMERA & SCAN)
+          ========================================================= */}
+          {isCameraScannerOpen && currentSession && (
+            <div className="portal-kiosk-modal" onClick={() => setIsCameraScannerOpen(false)}>
+              <div className="portal-kiosk-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    letterSpacing: 0.8,
+                    color: "var(--bl)",
+                    background: "var(--bl2)",
+                    padding: "4px 12px",
+                    borderRadius: 99,
+                    display: "inline-block",
+                    marginBottom: 10,
+                  }}
+                >
+                  Live Camera Scanner
+                </span>
+
+                <h2 style={{ fontSize: 20, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
+                  Scan Attendance QR Code
+                </h2>
+                <p style={{ margin: "0 0 14px", color: "var(--mu)", fontSize: 13 }}>
+                  Allow camera access to scan a member or service QR code and launch the REDDOX check-in form.
+                </p>
+
+                {cameraError ? (
+                  <div
+                    style={{
+                      padding: "14px",
+                      borderRadius: 12,
+                      background: "rgba(179, 38, 30, 0.08)",
+                      border: "1px solid var(--er)",
+                      color: "var(--er)",
+                      fontSize: 13,
+                      marginBottom: 16,
+                      textAlign: "left",
+                    }}
+                  >
+                    {cameraError}
+                  </div>
+                ) : scannedResultUrl ? (
+                  <div
+                    style={{
+                      padding: "14px",
+                      borderRadius: 12,
+                      background: "#ecfdf5",
+                      border: "1px solid #a7f3d0",
+                      color: "#047857",
+                      fontSize: 13,
+                      marginBottom: 16,
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    <strong>QR Code Detected:</strong>
+                    <div style={{ marginTop: 4 }}>{scannedResultUrl}</div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      borderRadius: 16,
+                      overflow: "hidden",
+                      border: "2px solid var(--bd)",
+                      background: "#1c140d",
+                      marginBottom: 16,
+                      position: "relative",
+                      aspectRatio: "4 / 3",
+                    }}
+                  >
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    />
+                  </div>
+                )}
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <a
+                    href={scannedResultUrl || liveCheckInPath}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="portal-btn p"
+                    style={{ flex: "1 1 180px", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="check" />
+                    <span>{scannedResultUrl ? "Open Scanned Form" : "Open Check-In Form"}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setIsCameraScannerOpen(false)}
+                    className="portal-btn"
+                    style={{ flex: "1 1 120px", justifyContent: "center" }}
+                  >
+                    <SvgIcon name="x" />
+                    <span>Close Camera</span>
+                  </button>
                 </div>
               </div>
             </div>
           )}
         </>
-      )}
-
-      {/* =========================================================
-          FULLSCREEN ENTRANCE KIOSK MODAL (CLEAN & EMOJI-FREE)
-          ========================================================= */}
-      {isKioskOpen && currentSession && (
-        <div className="portal-kiosk-modal" onClick={() => setIsKioskOpen(false)}>
-          <div className="portal-kiosk-card" onClick={(e) => e.stopPropagation()}>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 800,
-                textTransform: "uppercase",
-                letterSpacing: 0.8,
-                color: "var(--rd)",
-                background: "var(--rd2)",
-                padding: "4px 12px",
-                borderRadius: 99,
-                display: "inline-block",
-                marginBottom: 10,
-              }}
-            >
-              {churchName || "Grace Chapel"} · Entrance Check-In
-            </span>
-
-            <h2 style={{ fontSize: 22, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
-              Welcome to {currentSession.category}!
-            </h2>
-            <p style={{ margin: "0 0 16px", color: "var(--mu)", fontSize: 13 }}>
-              Scan the code with your smartphone camera to open the check-in form instantly.
-            </p>
-
-            <div
-              style={{
-                display: "inline-block",
-                background: "#ffffff",
-                padding: 16,
-                borderRadius: 18,
-                border: "2px solid var(--bd)",
-                boxShadow: "0 10px 25px rgba(0, 0, 0, 0.08)",
-                marginBottom: 16,
-              }}
-            >
-              {qrDataUrl ? (
-                <img
-                  src={qrDataUrl}
-                  alt={`Kiosk QR Code for ${currentSession.category}`}
-                  style={{ width: 200, height: 200, display: "block", borderRadius: 10 }}
-                />
-              ) : (
-                <div style={{ width: 200, height: 200, display: "grid", placeItems: "center", color: "var(--mu)" }}>
-                  Generating QR...
-                </div>
-              )}
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, marginBottom: 20 }}>
-              <span style={{ fontSize: 12.5, color: "var(--mu)", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <SvgIcon name="zap" />
-                <span><strong>{qrCount}</strong> digital check-ins</span>
-              </span>
-              <span style={{ color: "var(--bd)" }}>|</span>
-              <span style={{ fontSize: 12.5, color: "var(--mu)", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <SvgIcon name="users" />
-                <span>Total: <strong>{totalAttendance}</strong></span>
-              </span>
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, width: "100%" }}>
-              <a
-                href={liveCheckInPath}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="portal-btn"
-                style={{ flex: "1 1 160px", justifyContent: "center" }}
-              >
-                <SvgIcon name="check" />
-                <span>Open Live Link</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(liveCheckInUrl);
-                  showToast?.("Live check-in link copied!");
-                }}
-                className="portal-btn"
-                style={{ flex: "1 1 140px", justifyContent: "center" }}
-              >
-                <SvgIcon name="copy" />
-                <span>Copy Link</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsKioskOpen(false)}
-                className="portal-btn p"
-                style={{ width: "100%", padding: "10px 16px", justifyContent: "center" }}
-              >
-                <SvgIcon name="x" />
-                <span>Close Kiosk</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          CAMERA QR SCANNER MODAL (ALLOW CAMERA & SCAN)
-          ========================================================= */}
-      {isCameraScannerOpen && currentSession && (
-        <div className="portal-kiosk-modal" onClick={() => setIsCameraScannerOpen(false)}>
-          <div className="portal-kiosk-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 800,
-                textTransform: "uppercase",
-                letterSpacing: 0.8,
-                color: "var(--bl)",
-                background: "var(--bl2)",
-                padding: "4px 12px",
-                borderRadius: 99,
-                display: "inline-block",
-                marginBottom: 10,
-              }}
-            >
-              Live Camera Scanner
-            </span>
-
-            <h2 style={{ fontSize: 20, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
-              Scan Attendance QR Code
-            </h2>
-            <p style={{ margin: "0 0 14px", color: "var(--mu)", fontSize: 13 }}>
-              Allow camera access to scan a member or service QR code and launch the REDDOX check-in form.
-            </p>
-
-            {cameraError ? (
-              <div
-                style={{
-                  padding: "14px",
-                  borderRadius: 12,
-                  background: "rgba(179, 38, 30, 0.08)",
-                  border: "1px solid var(--er)",
-                  color: "var(--er)",
-                  fontSize: 13,
-                  marginBottom: 16,
-                  textAlign: "left",
-                }}
-              >
-                {cameraError}
-              </div>
-            ) : scannedResultUrl ? (
-              <div
-                style={{
-                  padding: "14px",
-                  borderRadius: 12,
-                  background: "#ecfdf5",
-                  border: "1px solid #a7f3d0",
-                  color: "#047857",
-                  fontSize: 13,
-                  marginBottom: 16,
-                  wordBreak: "break-all",
-                }}
-              >
-                <strong>QR Code Detected:</strong>
-                <div style={{ marginTop: 4 }}>{scannedResultUrl}</div>
-              </div>
-            ) : (
-              <div
-                style={{
-                  borderRadius: 16,
-                  overflow: "hidden",
-                  border: "2px solid var(--bd)",
-                  background: "#1c140d",
-                  marginBottom: 16,
-                  position: "relative",
-                  aspectRatio: "4 / 3",
-                }}
-              >
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
-              </div>
-            )}
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <a
-                href={scannedResultUrl || liveCheckInPath}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="portal-btn p"
-                style={{ flex: "1 1 180px", justifyContent: "center" }}
-              >
-                <SvgIcon name="check" />
-                <span>{scannedResultUrl ? "Open Scanned Form" : "Open Check-In Form"}</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => setIsCameraScannerOpen(false)}
-                className="portal-btn"
-                style={{ flex: "1 1 120px", justifyContent: "center" }}
-              >
-                <SvgIcon name="x" />
-                <span>Close Camera</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
+      );
 }
 
-/* =====================================================================
-   MODAL: RSVP MEMBER TO EVENT
-   ===================================================================== */
-function RsvpMemberModal({ event, members, onClose, onRsvp }: any) {
+      /* =====================================================================
+         MODAL: RSVP MEMBER TO EVENT
+         ===================================================================== */
+      function RsvpMemberModal({event, members, onClose, onRsvp}: any) {
   const [isGuest, setIsGuest] = useState(false);
-  const [selectedMemberId, setSelectedMemberId] = useState(members[0]?.id || 1);
-  const [guestName, setGuestName] = useState("");
-  const [guestPhone, setGuestPhone] = useState("");
-  const [error, setError] = useState("");
+      const [selectedMemberId, setSelectedMemberId] = useState(members[0]?.id || 1);
+      const [guestName, setGuestName] = useState("");
+      const [guestPhone, setGuestPhone] = useState("");
+      const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isGuest) {
+        e.preventDefault();
+      if (isGuest) {
       if (!guestName.trim()) {
         setError("Please enter the guest's name.");
-        return;
+      return;
       }
       onRsvp({
         name: guestName.trim(),
-        role: "Guest / Visitor",
-        phone: guestPhone.trim() || "—",
-        time: "Just now",
+      role: "Guest / Visitor",
+      phone: guestPhone.trim() || "—",
+      time: "Just now",
       });
     } else {
       const found = members.find((m: any) => m.id === Number(selectedMemberId));
       onRsvp({
         name: found ? found.n : "Church Member",
-        role: found ? found.d : "Member",
-        phone: found ? found.ph : "—",
-        time: "Just now",
+      role: found ? found.d : "Member",
+      phone: found ? found.ph : "—",
+      time: "Just now",
       });
     }
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        style={{ maxWidth: 480 }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: 18 }}>Register RSVP for Event</h2>
-          <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
-        </div>
-        <p style={{ color: "var(--mu)", fontSize: 13, margin: "0 0 16px" }}>
-          Confirm attendance for <strong>{event.t}</strong> ({event.mo} {event.d})
-        </p>
-
-        <div className="portal-tabs-toggle" style={{ marginBottom: 16 }}>
-          <button
-            type="button"
-            className={`portal-tab-btn ${!isGuest ? "active" : ""}`}
-            onClick={() => setIsGuest(false)}
-          >
-            Registered Member
-          </button>
-          <button
-            type="button"
-            className={`portal-tab-btn ${isGuest ? "active" : ""}`}
-            onClick={() => setIsGuest(true)}
-          >
-            First-Timer / Guest
-          </button>
-        </div>
-
-        {!isGuest ? (
-          <div className="portal-fi">
-            <label>Select Congregation Member</label>
-            <select
-              value={selectedMemberId}
-              onChange={(e) => setSelectedMemberId(Number(e.target.value))}
-            >
-              {members.map((m: any) => (
-                <option key={m.id} value={m.id}>
-                  {m.n} ({m.d})
-                </option>
-              ))}
-            </select>
+      return (
+      <div className="portal-mo" onClick={onClose}>
+        <form
+          className="portal-md"
+          onClick={(e) => e.stopPropagation()}
+          onSubmit={handleSubmit}
+          style={{ maxWidth: 480 }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <h2 style={{ margin: 0, fontSize: 18 }}>Register RSVP for Event</h2>
+            <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
           </div>
-        ) : (
-          <>
-            <div className={`portal-fi ${error ? "bad" : ""}`}>
-              <label>Guest Full Name</label>
-              <input
-                placeholder="e.g. Bro Emmanuel Oladipo"
-                value={guestName}
-                onChange={(e) => {
-                  setGuestName(e.target.value);
-                  setError("");
-                }}
-                autoFocus
-              />
-              <div className="er">{error}</div>
-            </div>
-            <div className="portal-fi">
-              <label>Phone Number (Optional)</label>
-              <input
-                placeholder="0803 123 4567"
-                value={guestPhone}
-                onChange={(e) => setGuestPhone(e.target.value)}
-              />
-            </div>
-          </>
-        )}
+          <p style={{ color: "var(--mu)", fontSize: 13, margin: "0 0 16px" }}>
+            Confirm attendance for <strong>{event.t}</strong> ({event.mo} {event.d})
+          </p>
 
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Confirm RSVP
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+          <div className="portal-tabs-toggle" style={{ marginBottom: 16 }}>
+            <button
+              type="button"
+              className={`portal-tab-btn ${!isGuest ? "active" : ""}`}
+              onClick={() => setIsGuest(false)}
+            >
+              Registered Member
+            </button>
+            <button
+              type="button"
+              className={`portal-tab-btn ${isGuest ? "active" : ""}`}
+              onClick={() => setIsGuest(true)}
+            >
+              First-Timer / Guest
+            </button>
+          </div>
+
+          {!isGuest ? (
+            <div className="portal-fi">
+              <label>Select Congregation Member</label>
+              <select
+                value={selectedMemberId}
+                onChange={(e) => setSelectedMemberId(Number(e.target.value))}
+              >
+                {members.map((m: any) => (
+                  <option key={m.id} value={m.id}>
+                    {m.n} ({m.d})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <>
+              <div className={`portal-fi ${error ? "bad" : ""}`}>
+                <label>Guest Full Name</label>
+                <input
+                  placeholder="e.g. Bro Emmanuel Oladipo"
+                  value={guestName}
+                  onChange={(e) => {
+                    setGuestName(e.target.value);
+                    setError("");
+                  }}
+                  autoFocus
+                />
+                <div className="er">{error}</div>
+              </div>
+              <div className="portal-fi">
+                <label>Phone Number (Optional)</label>
+                <input
+                  placeholder="0803 123 4567"
+                  value={guestPhone}
+                  onChange={(e) => setGuestPhone(e.target.value)}
+                />
+              </div>
+            </>
+          )}
+
+          <div className="portal-mf">
+            <button type="button" onClick={onClose} className="portal-btn">
+              Cancel
+            </button>
+            <button type="submit" className="portal-btn p">
+              Confirm RSVP
+            </button>
+          </div>
+        </form>
+      </div>
+      );
 }
 
-/* =====================================================================
-   MODAL: VIEW REGISTERED ATTENDEES FOR EVENT
-   ===================================================================== */
-function EventAttendeesModal({ event, onClose }: any) {
+      /* =====================================================================
+         MODAL: VIEW REGISTERED ATTENDEES FOR EVENT
+         ===================================================================== */
+      function EventAttendeesModal({event, onClose}: any) {
   const [search, setSearch] = useState("");
-  const attendees = event?.attendees || [];
+      const attendees = event?.attendees || [];
   const filtered = attendees.filter((a: any) =>
-    a.name.toLowerCase().includes(search.toLowerCase())
-  );
+      a.name.toLowerCase().includes(search.toLowerCase())
+      );
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <div
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 520 }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: 18 }}>Registered Attendees ({event.r || 0})</h2>
-            <small style={{ color: "var(--mu)" }}>{event.t} · {event.fullDate || `${event.mo} ${event.d}`}</small>
-          </div>
-          <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
-        </div>
-
-        <div className="portal-srch" style={{ margin: "12px 0 16px" }}>
-          <input
-            type="text"
-            placeholder="Search registered names…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <div style={{ maxHeight: 320, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
-          {filtered.length > 0 ? (
-            filtered.map((att: any, idx: number) => (
-              <div
-                key={idx}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "8px 12px",
-                  background: "rgba(43, 32, 21, 0.03)",
-                  borderRadius: 10,
-                  border: "1px solid var(--bd)",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: "50%",
-                      background: "var(--rd6)",
-                      color: "var(--rd)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 700,
-                      fontSize: 12,
-                    }}
-                  >
-                    {getInitials(att.name)}
-                  </div>
-                  <div>
-                    <strong style={{ fontSize: 13, display: "block" }}>{att.name}</strong>
-                    <small style={{ color: "var(--mu)", fontSize: 11 }}>{att.role || "Worshipper"}</small>
-                  </div>
-                </div>
-                <span style={{ fontSize: 11, color: "var(--mu)" }}>{att.time || "Confirmed"}</span>
-              </div>
-            ))
-          ) : (
-            <div style={{ textAlign: "center", padding: "24px 0", color: "var(--mu)", fontSize: 13 }}>
-              {attendees.length === 0 ? "No individual attendee names logged yet. Use '+ RSVP' to record participants." : "No attendees match your search."}
+      return (
+      <div className="portal-mo" onClick={onClose}>
+        <div
+          className="portal-md"
+          onClick={(e) => e.stopPropagation()}
+          style={{ maxWidth: 520 }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 18 }}>Registered Attendees ({event.r || 0})</h2>
+              <small style={{ color: "var(--mu)" }}>{event.t} · {event.fullDate || `${event.mo} ${event.d}`}</small>
             </div>
-          )}
-        </div>
+            <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
+          </div>
 
-        <div className="portal-mf" style={{ marginTop: 16 }}>
-          <button type="button" onClick={onClose} className="portal-btn p" style={{ width: "100%", justifyContent: "center" }}>
-            Done
-          </button>
+          <div className="portal-srch" style={{ margin: "12px 0 16px" }}>
+            <input
+              type="text"
+              placeholder="Search registered names…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <div style={{ maxHeight: 320, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+            {filtered.length > 0 ? (
+              filtered.map((att: any, idx: number) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "8px 12px",
+                    background: "rgba(43, 32, 21, 0.03)",
+                    borderRadius: 10,
+                    border: "1px solid var(--bd)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: "var(--rd6)",
+                        color: "var(--rd)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 700,
+                        fontSize: 12,
+                      }}
+                    >
+                      {getInitials(att.name)}
+                    </div>
+                    <div>
+                      <strong style={{ fontSize: 13, display: "block" }}>{att.name}</strong>
+                      <small style={{ color: "var(--mu)", fontSize: 11 }}>{att.role || "Worshipper"}</small>
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 11, color: "var(--mu)" }}>{att.time || "Confirmed"}</span>
+                </div>
+              ))
+            ) : (
+              <div style={{ textAlign: "center", padding: "24px 0", color: "var(--mu)", fontSize: 13 }}>
+                {attendees.length === 0 ? "No individual attendee names logged yet. Use '+ RSVP' to record participants." : "No attendees match your search."}
+              </div>
+            )}
+          </div>
+
+          <div className="portal-mf" style={{ marginTop: 16 }}>
+            <button type="button" onClick={onClose} className="portal-btn p" style={{ width: "100%", justifyContent: "center" }}>
+              Done
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-  );
+      );
 }
 
-/* =====================================================================
-   VIEW 4: EVENTS & RSVPS (MODERN & SENSIBLE)
-   ===================================================================== */
-function EventsView({
-  events,
-  members,
-  onCreateEvent,
-  onRegister,
-  onRemoveEvent,
-  showToast,
+      /* =====================================================================
+         VIEW 4: EVENTS & RSVPS (MODERN & SENSIBLE)
+         ===================================================================== */
+      function EventsView({
+        events,
+        members,
+        onCreateEvent,
+        onRegister,
+        onRemoveEvent,
+        showToast,
 }: any) {
   const [catFilter, setCatFilter] = useState("All");
-  const [selectedRsvpEvent, setSelectedRsvpEvent] = useState<any | null>(null);
-  const [selectedAttendeesEvent, setSelectedAttendeesEvent] = useState<any | null>(null);
+      const [selectedRsvpEvent, setSelectedRsvpEvent] = useState<any | null>(null);
+      const [selectedAttendeesEvent, setSelectedAttendeesEvent] = useState<any | null>(null);
 
-  const categories = [
-    "All",
-    "Worship Service",
-    "Bible Study",
-    "Youth & Singles",
-    "Prayer & Vigil",
-    "Outreach & Community",
-  ];
+      const categories = [
+      "All",
+      "Worship Service",
+      "Bible Study",
+      "Youth & Singles",
+      "Prayer & Vigil",
+      "Outreach & Community",
+      ];
 
-  const filteredEvents = catFilter === "All"
-    ? events
+      const filteredEvents = catFilter === "All"
+      ? events
     : events.filter((ev: any) => ev.category === catFilter);
 
   const totalRsvps = events.reduce((acc: number, ev: any) => acc + (ev.r || 0), 0);
-  const nextEvent = events[0];
+      const nextEvent = events[0];
 
   const handleCopyInvite = (ev: any) => {
     const text = `⛪ ${ev.t}\n📅 ${ev.fullDate || `${ev.mo} ${ev.d}`}\n⏰ ${ev.tm}\n📍 ${ev.venue || "Main Sanctuary"}\n🎙️ Preacher: ${ev.preacher || "Pastor Tosin Adewale"}\n${ev.theme ? `✨ Theme: "${ev.theme}"` : ""}\nJoin us for fellowship!`;
-    navigator.clipboard?.writeText(text);
-    if (showToast) showToast("Event details copied to clipboard!");
+      navigator.clipboard?.writeText(text);
+      if (showToast) showToast("Event details copied to clipboard!");
   };
 
-  return (
-    <>
-      <div className="portal-hd">
-        <div>
-          <h1>Church Events &amp; Services</h1>
-          <p>
-            Schedule worship services, bible studies, vigils, and track congregation RSVPs
-          </p>
-        </div>
-        <div className="portal-acts">
-          <button onClick={onCreateEvent} className="portal-btn p">
-            <SvgIcon name="plus" />
-            <span>Create event</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Events Metrics Row */}
-      <div className="portal-gs">
-        <div className="portal-cd portal-st">
-          <small>Scheduled Events</small>
-          <b>{events.length}</b>
-        </div>
-        <div className="portal-cd portal-st">
-          <small>Total Congregation RSVPs</small>
-          <b>{totalRsvps}</b>
-        </div>
-        <div className="portal-cd portal-st">
-          <small>Next Coming Service</small>
-          <b>{nextEvent ? `${nextEvent.mo} ${nextEvent.d}` : "None"}</b>
-        </div>
-      </div>
-
-      {/* Category Filter Pills */}
-      <div className="portal-cat-bar">
-        {categories.map((cat) => {
-          const count = cat === "All" ? events.length : events.filter((e: any) => e.category === cat).length;
-          return (
-            <button
-              key={cat}
-              type="button"
-              className={`portal-cat-btn ${catFilter === cat ? "active" : ""}`}
-              onClick={() => setCatFilter(cat)}
-            >
-              <span>{cat}</span>
-              <span className="portal-cat-count">{count}</span>
+      return (
+      <>
+        <div className="portal-hd">
+          <div>
+            <h1>Church Events &amp; Services</h1>
+            <p>
+              Schedule worship services, bible studies, vigils, and track congregation RSVPs
+            </p>
+          </div>
+          <div className="portal-acts">
+            <button onClick={onCreateEvent} className="portal-btn p">
+              <SvgIcon name="plus" />
+              <span>Create event</span>
             </button>
-          );
-        })}
-      </div>
+          </div>
+        </div>
 
-      {/* Events Grid */}
-      {filteredEvents.length > 0 ? (
-        <div className="portal-events-grid">
-          {filteredEvents.map((ev: any, idx: number) => {
-            const capacity = ev.capacity || 250;
-            const rsvpCount = ev.r || 0;
-            const pct = Math.min(100, Math.round((rsvpCount / capacity) * 100));
+        {/* Events Metrics Row */}
+        <div className="portal-gs">
+          <div className="portal-cd portal-st">
+            <small>Scheduled Events</small>
+            <b>{events.length}</b>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Total Congregation RSVPs</small>
+            <b>{totalRsvps}</b>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Next Coming Service</small>
+            <b>{nextEvent ? `${nextEvent.mo} ${nextEvent.d}` : "None"}</b>
+          </div>
+        </div>
+
+        {/* Category Filter Pills */}
+        <div className="portal-cat-bar">
+          {categories.map((cat) => {
+            const count = cat === "All" ? events.length : events.filter((e: any) => e.category === cat).length;
             return (
-              <div key={ev.id || idx} className="portal-event-card">
-                <div className="portal-event-card-top">
-                  <div className="portal-event-datebox">
-                    <span className="portal-event-datebox-mo">{ev.mo}</span>
-                    <span className="portal-event-datebox-day">{ev.d}</span>
-                  </div>
-                  <div className="portal-event-headline">
-                    <div className="portal-event-tags">
-                      <span className="portal-event-cat-tag">{ev.category || "Service"}</span>
-                      <span className={`portal-event-status-tag ${ev.status === "This Week" ? "this-week" : "upcoming"}`}>
-                        {ev.status || "Upcoming"}
-                      </span>
-                    </div>
-                    <h3 className="portal-event-title">{ev.t}</h3>
-                    {ev.theme && <p className="portal-event-theme">"{ev.theme}"</p>}
-                  </div>
-                </div>
-
-                <div className="portal-event-body">
-                  <div className="portal-event-meta-row">
-                    <SvgIcon name="cal" />
-                    <span>{ev.fullDate || `${ev.mo} ${ev.d}, 2026`} · {ev.tm}</span>
-                  </div>
-
-                  <div className="portal-event-meta-row">
-                    <SvgIcon name="shield" />
-                    <span>{ev.venue || "Main Sanctuary & Auditorium"}</span>
-                  </div>
-
-                  <div className="portal-event-meta-row">
-                    <SvgIcon name="user" />
-                    <span>Minister: <strong>{ev.preacher || "Pastor Tosin Adewale"}</strong></span>
-                  </div>
-
-                  <div className="portal-event-rsvp-block">
-                    <div className="portal-event-rsvp-header">
-                      <span>RSVP Attendance</span>
-                      <strong>{rsvpCount} / {capacity} ({pct}%)</strong>
-                    </div>
-                    <div className="portal-event-rsvp-bar">
-                      <i style={{ width: `${Math.max(4, pct)}%` }} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="portal-event-footer">
-                  <div className="portal-event-card-actions">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedRsvpEvent(ev)}
-                      className="portal-btn sm p"
-                    >
-                      + RSVP
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAttendeesEvent(ev)}
-                      className="portal-btn sm"
-                    >
-                      Attendees ({rsvpCount})
-                    </button>
-                  </div>
-                  <div className="portal-event-card-actions">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyInvite(ev)}
-                      className="portal-receipt-btn"
-                      title="Copy event invite"
-                    >
-                      Share
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveEvent(ev.id || ev.t)}
-                      className="portal-srch-clear"
-                      style={{ position: "static", transform: "none", fontSize: 13 }}
-                      title="Delete event"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <button
+                key={cat}
+                type="button"
+                className={`portal-cat-btn ${catFilter === cat ? "active" : ""}`}
+                onClick={() => setCatFilter(cat)}
+              >
+                <span>{cat}</span>
+                <span className="portal-cat-count">{count}</span>
+              </button>
             );
           })}
         </div>
-      ) : (
-        <div className="portal-cd portal-emp" style={{ padding: "48px 24px", textAlign: "center" }}>
-          <div className="portal-ico" style={{ margin: "0 auto 12px" }}>
-            <SvgIcon name="cal" />
+
+        {/* Events Grid */}
+        {filteredEvents.length > 0 ? (
+          <div className="portal-events-grid">
+            {filteredEvents.map((ev: any, idx: number) => {
+              const capacity = ev.capacity || 250;
+              const rsvpCount = ev.r || 0;
+              const pct = Math.min(100, Math.round((rsvpCount / capacity) * 100));
+              return (
+                <div key={ev.id || idx} className="portal-event-card">
+                  <div className="portal-event-card-top">
+                    <div className="portal-event-datebox">
+                      <span className="portal-event-datebox-mo">{ev.mo}</span>
+                      <span className="portal-event-datebox-day">{ev.d}</span>
+                    </div>
+                    <div className="portal-event-headline">
+                      <div className="portal-event-tags">
+                        <span className="portal-event-cat-tag">{ev.category || "Service"}</span>
+                        <span className={`portal-event-status-tag ${ev.status === "This Week" ? "this-week" : "upcoming"}`}>
+                          {ev.status || "Upcoming"}
+                        </span>
+                      </div>
+                      <h3 className="portal-event-title">{ev.t}</h3>
+                      {ev.theme && <p className="portal-event-theme">"{ev.theme}"</p>}
+                    </div>
+                  </div>
+
+                  <div className="portal-event-body">
+                    <div className="portal-event-meta-row">
+                      <SvgIcon name="cal" />
+                      <span>{ev.fullDate || `${ev.mo} ${ev.d}, 2026`} · {ev.tm}</span>
+                    </div>
+
+                    <div className="portal-event-meta-row">
+                      <SvgIcon name="shield" />
+                      <span>{ev.venue || "Main Sanctuary & Auditorium"}</span>
+                    </div>
+
+                    <div className="portal-event-meta-row">
+                      <SvgIcon name="user" />
+                      <span>Minister: <strong>{ev.preacher || "Pastor Tosin Adewale"}</strong></span>
+                    </div>
+
+                    <div className="portal-event-rsvp-block">
+                      <div className="portal-event-rsvp-header">
+                        <span>RSVP Attendance</span>
+                        <strong>{rsvpCount} / {capacity} ({pct}%)</strong>
+                      </div>
+                      <div className="portal-event-rsvp-bar">
+                        <i style={{ width: `${Math.max(4, pct)}%` }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="portal-event-footer">
+                    <div className="portal-event-card-actions">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRsvpEvent(ev)}
+                        className="portal-btn sm p"
+                      >
+                        + RSVP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAttendeesEvent(ev)}
+                        className="portal-btn sm"
+                      >
+                        Attendees ({rsvpCount})
+                      </button>
+                    </div>
+                    <div className="portal-event-card-actions">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyInvite(ev)}
+                        className="portal-receipt-btn"
+                        title="Copy event invite"
+                      >
+                        Share
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveEvent(ev.id || ev.t)}
+                        className="portal-srch-clear"
+                        style={{ position: "static", transform: "none", fontSize: 13 }}
+                        title="Delete event"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <h3>No events found in this category</h3>
-          <p>Schedule your services, revivals, and ministry fellowships.</p>
-          <button onClick={onCreateEvent} className="portal-btn p" style={{ margin: "12px auto 0" }}>
-            Create event
-          </button>
-        </div>
-      )}
+        ) : (
+          <div className="portal-cd portal-emp" style={{ padding: "48px 24px", textAlign: "center" }}>
+            <div className="portal-ico" style={{ margin: "0 auto 12px" }}>
+              <SvgIcon name="cal" />
+            </div>
+            <h3>No events found in this category</h3>
+            <p>Schedule your services, revivals, and ministry fellowships.</p>
+            <button onClick={onCreateEvent} className="portal-btn p" style={{ margin: "12px auto 0" }}>
+              Create event
+            </button>
+          </div>
+        )}
 
-      {/* RSVP Modal */}
-      {selectedRsvpEvent && (
-        <RsvpMemberModal
-          event={selectedRsvpEvent}
-          members={members}
-          onClose={() => setSelectedRsvpEvent(null)}
-          onRsvp={(attendee: any) => {
-            onRegister(selectedRsvpEvent.id || selectedRsvpEvent.t, attendee);
-            setSelectedRsvpEvent(null);
-          }}
-        />
-      )}
+        {/* RSVP Modal */}
+        {selectedRsvpEvent && (
+          <RsvpMemberModal
+            event={selectedRsvpEvent}
+            members={members}
+            onClose={() => setSelectedRsvpEvent(null)}
+            onRsvp={(attendee: any) => {
+              onRegister(selectedRsvpEvent.id || selectedRsvpEvent.t, attendee);
+              setSelectedRsvpEvent(null);
+            }}
+          />
+        )}
 
-      {/* Attendees Modal */}
-      {selectedAttendeesEvent && (
-        <EventAttendeesModal
-          event={selectedAttendeesEvent}
-          onClose={() => setSelectedAttendeesEvent(null)}
-        />
-      )}
-    </>
-  );
+        {/* Attendees Modal */}
+        {selectedAttendeesEvent && (
+          <EventAttendeesModal
+            event={selectedAttendeesEvent}
+            onClose={() => setSelectedAttendeesEvent(null)}
+          />
+        )}
+      </>
+      );
 }
 
-/* =====================================================================
-   VIEW 5: FINANCES & TITHES (MONTHLY LEDGER)
-   ===================================================================== */
-function FinancesView({
-  giving,
-  expenses,
-  churchRole,
-  tab,
-  onTabChange,
-  getMemberName,
-  onRecordGiving,
-  onAddExpense,
-  onExport,
+      /* =====================================================================
+         VIEW 5: FINANCES & TITHES (MONTHLY LEDGER)
+         ===================================================================== */
+      function FinancesView({
+        giving,
+        expenses,
+        churchRole,
+        tab,
+        onTabChange,
+        getMemberName,
+        onRecordGiving,
+        onAddExpense,
+        onExport,
 }: any) {
   if (churchRole === "Staff") {
     return (
@@ -4084,37 +4101,37 @@ function FinancesView({
         <h3>Restricted Access</h3>
         <p>Your current staff role does not have financial ledger permissions.</p>
       </div>
-    );
+      );
   }
 
-  const [selectedMonth, setSelectedMonth] = useState("Nov 2026");
-  const [viewingReceipt, setViewingReceipt] = useState<any | null>(null);
+      const [selectedMonth, setSelectedMonth] = useState("Nov 2026");
+      const [viewingReceipt, setViewingReceipt] = useState<any | null>(null);
 
-  // Month resolution helper
-  function getItemMonth(item: any): string {
+      // Month resolution helper
+      function getItemMonth(item: any): string {
     if (item.month) return item.month;
-    const w = String(item.w || "");
-    if (w.includes("Nov") || w === "Today" || w === "Just now") return "Nov 2026";
-    if (w.includes("Oct")) return "Oct 2026";
-    if (w.includes("Sep")) return "Sep 2026";
-    if (w.includes("Aug")) return "Aug 2026";
-    return "Nov 2026";
+      const w = String(item.w || "");
+      if (w.includes("Nov") || w === "Today" || w === "Just now") return "Nov 2026";
+      if (w.includes("Oct")) return "Oct 2026";
+      if (w.includes("Sep")) return "Sep 2026";
+      if (w.includes("Aug")) return "Aug 2026";
+      return "Nov 2026";
   }
 
-  const monthsList = ["Nov 2026", "Oct 2026", "Sep 2026", "All Time"];
+      const monthsList = ["Nov 2026", "Oct 2026", "Sep 2026", "All Time"];
 
-  // Filtered dataset
-  const filteredGiving = selectedMonth === "All Time"
-    ? giving
+      // Filtered dataset
+      const filteredGiving = selectedMonth === "All Time"
+      ? giving
     : giving.filter((g: any) => getItemMonth(g) === selectedMonth);
 
-  const filteredExpenses = selectedMonth === "All Time"
-    ? expenses
+      const filteredExpenses = selectedMonth === "All Time"
+      ? expenses
     : expenses.filter((x: any) => getItemMonth(x) === selectedMonth);
 
   const monthGiving = filteredGiving.reduce((acc: number, g: any) => acc + g.a, 0);
   const monthExp = filteredExpenses.reduce((acc: number, x: any) => acc + x.a, 0);
-  const monthNet = monthGiving - monthExp;
+      const monthNet = monthGiving - monthExp;
 
   // Monthly Statements Breakdown
   const monthlyStatements = ["Nov 2026", "Oct 2026", "Sep 2026"].map((m) => {
@@ -4122,9 +4139,9 @@ function FinancesView({
     const xList = expenses.filter((x: any) => getItemMonth(x) === m);
     const gSum = gList.reduce((acc: number, g: any) => acc + g.a, 0);
     const xSum = xList.reduce((acc: number, x: any) => acc + x.a, 0);
-    const net = gSum - xSum;
-    return {
-      month: m,
+      const net = gSum - xSum;
+      return {
+        month: m,
       givingSum: gSum,
       givingCount: gList.length,
       expSum: xSum,
@@ -4151,7 +4168,7 @@ function FinancesView({
             className="portal-btn sm p"
           >
             <SvgIcon name="plus" />
-            <span>{tab === "give" ? "+ Record giving" : "+ Add expense"}</span>
+            <span>{tab === "give" ? "Record giving" : "Add expense"}</span>
           </button>
         </div>
       </div>
@@ -4248,7 +4265,8 @@ function FinancesView({
                       }
                       title="View receipt voucher"
                     >
-                      📎 Receipt
+                      <SvgIcon name="file" />
+                      <span>Receipt</span>
                     </button>
                   </div>
                 </div>
@@ -4294,7 +4312,8 @@ function FinancesView({
                       }
                       title="View expense receipt"
                     >
-                      📎 Voucher
+                      <SvgIcon name="file" />
+                      <span>Voucher</span>
                     </button>
                   </div>
                 </div>
@@ -4386,67 +4405,100 @@ function FinancesView({
   );
 }
 
-/* =====================================================================
-   VIEW 6: VISITORS & GUESTS
-   ===================================================================== */
-function VisitorsView({ visitors, onRecordVisitor, onStatusChange }: any) {
+      /* =====================================================================
+         VIEW 6: VISITORS & GUESTS
+         ===================================================================== */
+      function VisitorsView({visitors, onRecordVisitor, onStatusChange}: any) {
   return (
-    <>
-      <div className="portal-hd">
-        <div>
-          <h1>First-Timers &amp; Visitors</h1>
-          <p>{visitors.length} guests recorded</p>
+      <>
+        <div className="portal-hd">
+          <div>
+            <h1>First-Timers &amp; Visitors</h1>
+            <p>{visitors.length} guests recorded</p>
+          </div>
+          <div className="portal-acts">
+            <button onClick={onRecordVisitor} className="portal-btn p">
+              <SvgIcon name="plus" />
+              <span>Record visitor</span>
+            </button>
+          </div>
         </div>
-        <div className="portal-acts">
-          <button onClick={onRecordVisitor} className="portal-btn p">
-            <SvgIcon name="plus" />
-            <span>Record visitor</span>
-          </button>
-        </div>
-      </div>
 
       <div className="portal-cd">
         {visitors.length ? (
-          <div className="portal-tw">
-            <table>
-              <thead>
-                <tr>
-                  <th>Visitor</th>
-                  <th>Visit Date</th>
-                  <th>Assigned To</th>
-                  <th>Status</th>
-                  <th>Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visitors.map((v: any) => (
-                  <tr key={v.id}>
-                    <td>
-                      <div className="portal-nm">
-                        <span className="portal-a">{getInitials(v.n)}</span>
-                        <strong>{v.n}</strong>
-                      </div>
-                    </td>
-                    <td>{v.d}</td>
-                    <td>{v.w}</td>
-                    <td>
-                      <select
-                        value={v.s}
-                        onChange={(e) => onStatusChange(v.id, e.target.value)}
-                      >
-                        {VISITOR_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td style={{ color: "var(--mu)" }}>{v.nt || "—"}</td>
+          <>
+            <div className="portal-tw portal-desktop-only">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Visitor</th>
+                    <th>Visit Date</th>
+                    <th>Assigned To</th>
+                    <th>Status</th>
+                    <th>Notes</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visitors.map((v: any) => (
+                    <tr key={v.id}>
+                      <td>
+                        <div className="portal-nm">
+                          <span className="portal-a">{getInitials(v.n)}</span>
+                          <strong>{v.n}</strong>
+                        </div>
+                      </td>
+                      <td>{v.d}</td>
+                      <td>{v.w}</td>
+                      <td>
+                        <select
+                          value={v.s}
+                          onChange={(e) => onStatusChange(v.id, e.target.value)}
+                        >
+                          {VISITOR_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td style={{ color: "var(--mu)" }}>{v.nt || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {visitors.map((v: any) => (
+                <div key={v.id} className="portal-mobile-card">
+                  <div className="portal-mobile-card-top">
+                    <div className="portal-nm" style={{ minWidth: 0 }}>
+                      <span className="portal-a">{getInitials(v.n)}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 14 }}>{v.n}</strong>
+                        <small style={{ fontSize: 12 }}>{v.d} &middot; Assigned: {v.w || "Unassigned"}</small>
+                      </div>
+                    </div>
+                  </div>
+                  {v.nt && (
+                    <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--mu)" }}>{v.nt}</p>
+                  )}
+                  <div style={{ marginTop: 10 }}>
+                    <select
+                      value={v.s}
+                      onChange={(e) => onStatusChange(v.id, e.target.value)}
+                      style={{ width: "100%" }}
+                    >
+                      {VISITOR_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         ) : (
           <div className="portal-emp">
             <div className="portal-ico">
@@ -4459,64 +4511,68 @@ function VisitorsView({ visitors, onRecordVisitor, onStatusChange }: any) {
             </button>
           </div>
         )}
-      </div>
-    </>
-  );
+        </div>
+      </>
+      );
 }
 
-/* =====================================================================
-   VIEW 7: SERMONS & MEDIA
-   ===================================================================== */
-function SermonsView({ sermons, onAddSermon, onRemoveSermon }: any) {
+      /* =====================================================================
+         VIEW 7: SERMONS & MEDIA
+         ===================================================================== */
+      function SermonsView({sermons, onAddSermon, onRemoveSermon}: any) {
   return (
-    <>
-      <div className="portal-hd">
-        <div>
-          <h1>Sermons &amp; Media</h1>
-          <p>Message library, sermon outlines, and audio/video links</p>
+      <>
+        <div className="portal-hd">
+          <div>
+            <h1>Sermons &amp; Media</h1>
+            <p>Message library, sermon outlines, and audio/video links</p>
+          </div>
+          <div className="portal-acts">
+            <button onClick={onAddSermon} className="portal-btn p">
+              <SvgIcon name="plus" />
+              <span>Add sermon</span>
+            </button>
+          </div>
         </div>
-        <div className="portal-acts">
-          <button onClick={onAddSermon} className="portal-btn p">
-            <SvgIcon name="plus" />
-            <span>Add sermon</span>
-          </button>
-        </div>
-      </div>
 
       <div className="portal-cd">
         {sermons.length ? (
           sermons.map((s: any, idx: number) => (
-            <div key={idx} className="portal-li">
-              <span className="portal-a">
-                <SvgIcon name="mic" />
-              </span>
-              <p>
-                <strong>{s.t}</strong>
-                <br />
-                <small>
-                  {s.sp} · {s.d}
-                  {s.l ? (
-                    <>
-                      {" "}
-                      ·{" "}
-                      <a href={s.l} target="_blank" rel="noopener noreferrer">
-                        Watch / Listen &rarr;
-                      </a>
-                    </>
-                  ) : (
-                    " · Audio recorded"
-                  )}
-                </small>
-              </p>
-              <span
-                className={`portal-pill ${s.v === "Public" ? "ok" : s.v === "Hidden" ? "no" : ""
-                  }`}
-              >
-                {s.v}
-              </span>
-              <button onClick={() => onRemoveSermon(idx)} className="portal-btn sm">
-                Remove
-              </button>
+            <div key={idx} className="portal-li portal-sermon-row">
+              <div className="portal-sermon-main">
+                <span className="portal-a">
+                  <SvgIcon name="mic" />
+                </span>
+                <p>
+                  <strong>{s.t}</strong>
+                  <br />
+                  <small>
+                    {s.sp} · {s.d}
+                    {s.l ? (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <a href={s.l} target="_blank" rel="noopener noreferrer">
+                          Watch / Listen &rarr;
+                        </a>
+                      </>
+                    ) : (
+                      " · Audio recorded"
+                    )}
+                  </small>
+                </p>
+              </div>
+              <div className="portal-sermon-actions">
+                <span
+                  className={`portal-pill ${s.v === "Public" ? "ok" : s.v === "Hidden" ? "no" : ""
+                    }`}
+                >
+                  {s.v}
+                </span>
+                <button onClick={() => onRemoveSermon(idx)} className="portal-btn sm">
+                  Remove
+                </button>
+              </div>
             </div>
           ))
         ) : (
@@ -4524,74 +4580,75 @@ function SermonsView({ sermons, onAddSermon, onRemoveSermon }: any) {
             <div className="portal-ico">
               <SvgIcon name="mic" />
             </div>
-            <h3>No sermons uploaded</h3>
-            <p>Archive messages and share recordings with members.</p>
+            <h3>No sermons added</h3>
+            <p>Upload sermon outlines, audio recordings, and video links.</p>
             <button onClick={onAddSermon} className="portal-btn p">
               Add sermon
             </button>
           </div>
         )}
       </div>
-    </>
-  );
+      </>
+      );
 }
 
-/* =====================================================================
-   VIEW 8: REPORTS & ANALYTICS
-   ===================================================================== */
-function ReportsView({ members, sessions, events, giving, onExport }: any) {
+      /* =====================================================================
+         VIEW 8: REPORTS & ANALYTICS
+         ===================================================================== */
+      function ReportsView({members, sessions, events, giving, onExport}: any) {
   const memberCount = members.length;
   const totalGiving = giving.reduce((acc: number, g: any) => acc + g.a, 0);
-  const avgAttendance = sessions.length
-    ? Math.round(
-      sessions.reduce(
-        (acc: number, s: any) => acc + (s.p.length / memberCount) * 100,
-        0
-      ) / sessions.length
-    )
-    : 0;
+      const avgAttendance = sessions.length
+      ? Math.round(
+      sessions.reduce((acc: number, s: any) => {
+        const total = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
+        if (!memberCount) return acc + (total > 0 ? 100 : 0);
+        return acc + Math.min(100, (total / memberCount) * 100);
+      }, 0) / sessions.length
+      )
+      : 0;
 
   const sixMonthGrowth = [
-    memberCount - 5,
-    memberCount - 4,
-    memberCount - 3,
-    memberCount - 2,
-    memberCount - 1,
+    Math.max(0, memberCount - 5),
+    Math.max(0, memberCount - 4),
+    Math.max(0, memberCount - 3),
+    Math.max(0, memberCount - 2),
+    Math.max(0, memberCount - 1),
     memberCount,
   ];
 
-  return (
-    <>
-      <div className="portal-hd">
-        <div>
-          <h1>Reports &amp; Analytics</h1>
-          <p>Sunday attendance trends, congregation growth, and ministry health</p>
+      return (
+      <>
+        <div className="portal-hd">
+          <div>
+            <h1>Reports &amp; Analytics</h1>
+            <p>Sunday attendance trends, congregation growth, and ministry health</p>
+          </div>
+          <div className="portal-acts">
+            <button onClick={onExport} className="portal-btn">
+              Export
+            </button>
+          </div>
         </div>
-        <div className="portal-acts">
-          <button onClick={onExport} className="portal-btn">
-            Export
-          </button>
-        </div>
-      </div>
 
-      <div className="portal-gs">
-        <div className="portal-cd portal-st">
-          <small>Total Members</small>
-          <b>{memberCount}</b>
+        <div className="portal-gs">
+          <div className="portal-cd portal-st">
+            <small>Total Members</small>
+            <b>{memberCount}</b>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Average Attendance</small>
+            <b>{avgAttendance}%</b>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Events Held</small>
+            <b>{events.length}</b>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Giving Recorded</small>
+            <b>{formatNaira(totalGiving)}</b>
+          </div>
         </div>
-        <div className="portal-cd portal-st">
-          <small>Average Attendance</small>
-          <b>{avgAttendance}%</b>
-        </div>
-        <div className="portal-cd portal-st">
-          <small>Events Held</small>
-          <b>{events.length}</b>
-        </div>
-        <div className="portal-cd portal-st">
-          <small>Giving Recorded</small>
-          <b>{formatNaira(totalGiving)}</b>
-        </div>
-      </div>
 
       <div className="portal-g2">
         <div className="portal-cd">
@@ -4602,7 +4659,7 @@ function ReportsView({ members, sessions, events, giving, onExport }: any) {
                 <i
                   style={
                     {
-                      "--h": `${Math.round((v / memberCount) * 100)}%`,
+                      "--h": `${memberCount ? Math.max(8, Math.round((v / memberCount) * 100)) : 8}%`,
                       animationDelay: `${i * 70}ms`,
                     } as React.CSSProperties
                   }
@@ -4621,9 +4678,10 @@ function ReportsView({ members, sessions, events, giving, onExport }: any) {
               .slice(0, 6)
               .reverse()
               .map((s: any, i: number) => {
+                const sTotal = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
                 const pct = memberCount
-                  ? Math.round((s.p.length / memberCount) * 100)
-                  : 0;
+                  ? Math.min(100, Math.round((sTotal / memberCount) * 100))
+                  : sTotal > 0 ? 100 : 0;
                 return (
                   <div key={s.id || i}>
                     <i
@@ -4633,7 +4691,7 @@ function ReportsView({ members, sessions, events, giving, onExport }: any) {
                           animationDelay: `${i * 70}ms`,
                         } as React.CSSProperties
                       }
-                      data-v={`${pct}%`}
+                      data-v={`${pct}% (${sTotal})`}
                     />
                     <span>{s.d.split(" ")[1] || s.d}</span>
                   </div>
@@ -4642,22 +4700,14 @@ function ReportsView({ members, sessions, events, giving, onExport }: any) {
           </div>
         </div>
       </div>
-
-      <div className="portal-cd">
-        <h3>Advanced ministry intelligence</h3>
-        <p style={{ margin: 0, color: "var(--mu)" }}>
-          Multi-branch retention metrics, first-timer guest conversion ratios, and departmental duty
-          insights are continuously updated with live service activity.
-        </p>
-      </div>
-    </>
-  );
+      </>
+      );
 }
 
-/* =====================================================================
-   VIEW 9: STAFF & ROLES
-   ===================================================================== */
-function StaffView({ staff, churchRole, onInviteStaff, onRoleChange, onRevokeAccess }: any) {
+      /* =====================================================================
+         VIEW 9: STAFF & ROLES
+         ===================================================================== */
+      function StaffView({staff, churchRole, onInviteStaff, onRoleChange, onRevokeAccess}: any) {
   if (churchRole === "Staff") {
     return (
       <div className="portal-cd portal-emp">
@@ -4667,28 +4717,28 @@ function StaffView({ staff, churchRole, onInviteStaff, onRoleChange, onRevokeAcc
         <h3>Restricted Access</h3>
         <p>Only Church Administrators can manage pastoral staff and role permissions.</p>
       </div>
-    );
+      );
   }
 
-  return (
-    <>
-      <div className="portal-hd">
-        <div>
-          <h1>Staff &amp; Roles</h1>
-          <p>
-            Manage access permissions for pastors, department leaders, and ushers
-          </p>
+      return (
+      <>
+        <div className="portal-hd">
+          <div>
+            <h1>Staff &amp; Roles</h1>
+            <p>
+              Manage access permissions for pastors, department leaders, and ushers
+            </p>
+          </div>
+          <div className="portal-acts">
+            <button onClick={onInviteStaff} className="portal-btn p">
+              <SvgIcon name="plus" />
+              <span>Invite staff</span>
+            </button>
+          </div>
         </div>
-        <div className="portal-acts">
-          <button onClick={onInviteStaff} className="portal-btn p">
-            <SvgIcon name="plus" />
-            <span>Invite staff</span>
-          </button>
-        </div>
-      </div>
 
       <div className="portal-cd">
-        <div className="portal-tw">
+        <div className="portal-tw portal-desktop-only">
           <table>
             <thead>
               <tr>
@@ -4702,81 +4752,138 @@ function StaffView({ staff, churchRole, onInviteStaff, onRoleChange, onRevokeAcc
               {staff.map((s: any, idx: number) => (
                 <tr key={idx}>
                   <td>
-                    <div className="portal-nm">
-                      <span className="portal-a">{getInitials(s.n)}</span>
-                      <div>
-                        <strong>{s.n}</strong>
-                        <small>{s.e}</small>
+                      <div className="portal-nm">
+                        <span className="portal-a">{getInitials(s.n)}</span>
+                        <div>
+                          <strong>{s.n}</strong>
+                          <small>{s.e}</small>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td>
-                    <select
-                      value={s.r}
-                      disabled={idx === 0}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "Custom Role") {
-                          const custom = prompt("Enter custom ministry role title:", s.r);
-                          if (custom && custom.trim()) {
-                            onRoleChange(idx, custom.trim());
+                    </td>
+                    <td>
+                      <select
+                        value={s.r}
+                        disabled={idx === 0}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === "Custom Role") {
+                            const custom = prompt("Enter custom ministry role title:", s.r);
+                            if (custom && custom.trim()) {
+                              onRoleChange(idx, custom.trim());
+                            }
+                          } else {
+                            onRoleChange(idx, val);
                           }
-                        } else {
-                          onRoleChange(idx, val);
-                        }
-                      }}
-                    >
-                      {!STAFF_ROLES.includes(s.r) && (
-                        <option value={s.r}>{s.r} (Custom)</option>
-                      )}
-                      {STAFF_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <span
-                      className={`portal-pill ${s.s === "Active" ? "ok" : "go"
-                        }`}
-                    >
-                      {s.s}
-                    </span>
-                  </td>
-                  <td style={{ textAlign: "right" }}>
-                    {idx === 0 ? (
-                      <small style={{ color: "var(--mu)" }}>Primary Admin</small>
-                    ) : (
-                      <button
-                        onClick={() => onRevokeAccess(idx)}
-                        className="portal-btn sm"
+                        }}
                       >
-                        Revoke access
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        {!STAFF_ROLES.includes(s.r) && (
+                          <option value={s.r}>{s.r} (Custom)</option>
+                        )}
+                        {STAFF_ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <span
+                        className={`portal-pill ${s.s === "Active" ? "ok" : "go"
+                          }`}
+                      >
+                        {s.s}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {idx === 0 ? (
+                        <small style={{ color: "var(--mu)" }}>Primary Admin</small>
+                      ) : (
+                        <button
+                          onClick={() => onRevokeAccess(idx)}
+                          className="portal-btn sm"
+                        >
+                          Revoke access
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </>
-  );
+
+        <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {staff.map((s: any, idx: number) => (
+            <div key={idx} className="portal-mobile-card">
+              <div className="portal-mobile-card-top">
+                <div className="portal-nm" style={{ minWidth: 0 }}>
+                  <span className="portal-a">{getInitials(s.n)}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ display: "block", fontSize: 14 }}>{s.n}</strong>
+                    <small style={{ fontSize: 12, wordBreak: "break-all" }}>{s.e}</small>
+                  </div>
+                </div>
+                <span className={`portal-pill ${s.s === "Active" ? "ok" : "go"}`}>
+                  {s.s}
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                <select
+                  value={s.r}
+                  disabled={idx === 0}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "Custom Role") {
+                      const custom = prompt("Enter custom ministry role title:", s.r);
+                      if (custom && custom.trim()) {
+                        onRoleChange(idx, custom.trim());
+                      }
+                    } else {
+                      onRoleChange(idx, val);
+                    }
+                  }}
+                  style={{ width: "100%" }}
+                >
+                  {!STAFF_ROLES.includes(s.r) && (
+                    <option value={s.r}>{s.r} (Custom)</option>
+                  )}
+                  {STAFF_ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                {idx === 0 ? (
+                  <small style={{ color: "var(--mu)", fontWeight: 600 }}>Primary Admin</small>
+                ) : (
+                  <button
+                    onClick={() => onRevokeAccess(idx)}
+                    className="portal-btn sm"
+                    style={{ width: "100%", justifyContent: "center" }}
+                  >
+                    Revoke access
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </>
+      );
 }
 
-/* =====================================================================
-   VIEW 10: NOTIFICATIONS & ALERTS (TOP-NOTCH PASTORAL HUB)
-   ===================================================================== */
-function NotificationsView({
-  notifications,
-  notifPrefs,
-  onMarkAllRead,
-  onTogglePref,
-  onToggleRead,
-  onDismiss,
-  onClearAll,
+      /* =====================================================================
+         VIEW 10: NOTIFICATIONS & ALERTS (TOP-NOTCH PASTORAL HUB)
+         ===================================================================== */
+      function NotificationsView({
+        notifications,
+        notifPrefs,
+        onMarkAllRead,
+        onTogglePref,
+        onToggleRead,
+        onDismiss,
+        onClearAll,
 }: any) {
   const [filter, setFilter] = useState<"all" | "unread" | "visitors" | "giving" | "events">("all");
 
@@ -4784,238 +4891,201 @@ function NotificationsView({
 
   const filteredNotifications = notifications.filter((n: any) => {
     if (filter === "unread") return n.u;
-    const t = (n.t || "").toLowerCase();
-    if (filter === "visitors") return t.includes("visitor") || t.includes("follow-up");
-    if (filter === "giving") return t.includes("gave") || t.includes("tithe") || t.includes("offering");
-    if (filter === "events") return t.includes("fellowship") || t.includes("service") || t.includes("event") || t.includes("study");
-    return true;
+      const t = (n.t || "").toLowerCase();
+      if (filter === "visitors") return t.includes("visitor") || t.includes("follow-up");
+      if (filter === "giving") return t.includes("gave") || t.includes("tithe") || t.includes("offering");
+      if (filter === "events") return t.includes("fellowship") || t.includes("service") || t.includes("event") || t.includes("study");
+      return true;
   });
 
-  const PREF_LABELS: Record<string, { title: string; desc: string }> = {
-    fu: {
-      title: "First-timer guest follow-up reminders",
+      const PREF_LABELS: Record<string, {title: string; desc: string }> = {
+        fu: {
+        title: "First-timer guest follow-up reminders",
       desc: "Receive alerts when a newly registered guest hasn't been contacted within 48 hours",
     },
-    ev: {
-      title: "Service headcount & calendar event alerts",
+      ev: {
+        title: "Service headcount & calendar event alerts",
       desc: "Daily alerts for upcoming worship services, prayer vigils, and RSVP threshold updates",
     },
-    vi: {
-      title: "New member & visitor registrations",
+      vi: {
+        title: "New member & visitor registrations",
       desc: "Instant notifications whenever a newcomer is checked in via usher roster or entrance QR",
     },
   };
 
   const getNotifCategory = (text: string) => {
     const t = text.toLowerCase();
-    if (t.includes("visitor") || t.includes("follow-up")) return "visitor";
-    if (t.includes("gave") || t.includes("tithe") || t.includes("offering") || t.includes("recorded")) return "giving";
-    if (t.includes("service") || t.includes("fellowship") || t.includes("event") || t.includes("study")) return "event";
-    return "general";
+      if (t.includes("visitor") || t.includes("follow-up")) return "visitor";
+      if (t.includes("gave") || t.includes("tithe") || t.includes("offering") || t.includes("recorded")) return "giving";
+      if (t.includes("service") || t.includes("fellowship") || t.includes("event") || t.includes("study")) return "event";
+      return "general";
   };
 
   const getCategoryIcon = (cat: string) => {
     switch (cat) {
       case "visitor":
-        return <SvgIcon name="uplus" />;
+      return <SvgIcon name="uplus" />;
       case "giving":
-        return <SvgIcon name="coin" />;
+      return <SvgIcon name="coin" />;
       case "event":
-        return <SvgIcon name="cal" />;
+      return <SvgIcon name="cal" />;
       default:
-        return <SvgIcon name="bell" />;
+      return <SvgIcon name="bell" />;
     }
   };
 
-  return (
-    <>
-      <div className="portal-hd">
-        <div>
-          <h1>Pastoral Alerts &amp; Notifications</h1>
-          <p>
-            Real-time ministry notifications, pastoral follow-up tasks, and congregation activity
-          </p>
+      return (
+      <>
+        <div className="portal-hd">
+          <div>
+            <h1>Pastoral Alerts &amp; Notifications</h1>
+            <p>
+              Real-time ministry notifications, pastoral follow-up tasks, and congregation activity
+            </p>
+          </div>
+          <div className="portal-acts">
+            {notifications.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={onMarkAllRead}
+                  className="portal-btn"
+                  title="Mark all notifications as read"
+                >
+                  <SvgIcon name="check" />
+                  <span>Mark all read</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClearAll}
+                  className="portal-btn"
+                  title="Clear all alerts"
+                >
+                  <span>Clear all</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
-        <div className="portal-acts">
-          {notifications.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={onMarkAllRead}
-                className="portal-btn"
-                title="Mark all notifications as read"
-              >
-                <SvgIcon name="check" />
-                <span>Mark all read</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClearAll}
-                className="portal-btn"
-                title="Clear all alerts"
-              >
-                <span>Clear all</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
 
-      {/* Overview Stat KPIs */}
-      <div className="portal-gs">
-        <div className="portal-cd portal-st">
-          <small>Total Alerts</small>
-          <b>{notifications.length}</b>
-        </div>
-        <div className="portal-cd portal-st">
-          <small>Unread Notifications</small>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-            <b style={{ color: unreadCount > 0 ? "var(--rd)" : "var(--tx)" }}>{unreadCount}</b>
-            {unreadCount > 0 && <span className="portal-statement-badge deficit">Requires Attention</span>}
+        {/* Overview Stat KPIs */}
+        <div className="portal-gs">
+          <div className="portal-cd portal-st">
+            <small>Total Alerts</small>
+            <b>{notifications.length}</b>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Unread Notifications</small>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+              <b style={{ color: unreadCount > 0 ? "var(--rd)" : "var(--tx)" }}>{unreadCount}</b>
+              {unreadCount > 0 && <span className="portal-statement-badge deficit">Requires Attention</span>}
+            </div>
+          </div>
+          <div className="portal-cd portal-st">
+            <small>Delivery Channels</small>
+            <b>In-App &bull; SMS Alerts</b>
           </div>
         </div>
         <div className="portal-cd portal-st">
           <small>Delivery Channels</small>
-          <b>In-App &bull; SMS Alerts</b>
+          <b style={{ fontSize: 16, lineHeight: 1.3 }}>In-App &amp; SMS</b>
         </div>
-      </div>
 
-      {/* Filter Tabs */}
-      <div className="portal-cat-bar" style={{ marginBottom: 16 }}>
-        <button
-          type="button"
-          className={`portal-cat-btn ${filter === "all" ? "active" : ""}`}
-          onClick={() => setFilter("all")}
-        >
-          <span>All Notifications</span>
-          <span className="portal-cat-count">{notifications.length}</span>
-        </button>
-        <button
-          type="button"
-          className={`portal-cat-btn ${filter === "unread" ? "active" : ""}`}
-          onClick={() => setFilter("unread")}
-        >
-          <span>Unread</span>
-          <span className="portal-cat-count">{unreadCount}</span>
-        </button>
-        <button
-          type="button"
-          className={`portal-cat-btn ${filter === "visitors" ? "active" : ""}`}
-          onClick={() => setFilter("visitors")}
-        >
-          <span>Follow-ups &amp; Visitors</span>
-        </button>
-        <button
-          type="button"
-          className={`portal-cat-btn ${filter === "giving" ? "active" : ""}`}
-          onClick={() => setFilter("giving")}
-        >
-          <span>Finances &amp; Tithes</span>
-        </button>
-        <button
-          type="button"
-          className={`portal-cat-btn ${filter === "events" ? "active" : ""}`}
-          onClick={() => setFilter("events")}
-        >
-          <span>Events &amp; Services</span>
-        </button>
-      </div>
-
-      {/* Notifications List */}
-      <div className="portal-cd" style={{ padding: "16px" }}>
-        {filteredNotifications.length ? (
-          <div className="portal-notif-list">
-            {filteredNotifications.map((n: any) => {
-              const cat = getNotifCategory(n.t);
-              return (
-                <div key={n.id} className={`portal-notif-card ${n.u ? "unread" : ""}`}>
-                  <div className={`portal-notif-icon-wrap ${cat}`}>
-                    {getCategoryIcon(cat)}
-                  </div>
-                  <div className="portal-notif-content">
-                    <div className="portal-notif-head">
-                      <h4 className="portal-notif-title">{n.t}</h4>
-                      <span className="portal-notif-time">{n.w}</span>
+        {/* Notifications List */}
+        <div className="portal-cd" style={{ padding: "16px" }}>
+          {filteredNotifications.length ? (
+            <div className="portal-notif-list">
+              {filteredNotifications.map((n: any) => {
+                const cat = getNotifCategory(n.t);
+                return (
+                  <div key={n.id} className={`portal-notif-card ${n.u ? "unread" : ""}`}>
+                    <div className={`portal-notif-icon-wrap ${cat}`}>
+                      {getCategoryIcon(cat)}
                     </div>
-                    <p className="portal-notif-body">
-                      {cat === "visitor"
-                        ? "Congregation newcomer requires personal follow-up call from pastoral care ministry."
-                        : cat === "giving"
-                          ? "Official remittance voucher generated and recorded in parish financial ledger."
-                          : cat === "event"
-                            ? "Upcoming service preparation and ministerial department coordination update."
-                            : "System operational advisory for Grace Chapel administrators."}
-                    </p>
-                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                      {n.u && (
+                    <div className="portal-notif-content">
+                      <div className="portal-notif-head">
+                        <h4 className="portal-notif-title">{n.t}</h4>
+                        <span className="portal-notif-time">{n.w}</span>
+                      </div>
+                      <p className="portal-notif-body">
+                        {cat === "visitor"
+                          ? "Congregation newcomer requires personal follow-up call from pastoral care ministry."
+                          : cat === "giving"
+                            ? "Official remittance voucher generated and recorded in parish financial ledger."
+                            : cat === "event"
+                              ? "Upcoming service preparation and ministerial department coordination update."
+                              : "System operational advisory for Grace Chapel administrators."}
+                      </p>
+                      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                        {n.u && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleRead(n.id)}
+                            className="portal-receipt-btn"
+                            style={{ fontSize: 11, padding: "2px 8px" }}
+                          >
+                            Mark as Read
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => onToggleRead(n.id)}
-                          className="portal-receipt-btn"
+                          onClick={() => onDismiss(n.id)}
+                          className="portal-receipt-btn empty"
                           style={{ fontSize: 11, padding: "2px 8px" }}
                         >
-                          Mark as Read
+                          Dismiss
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onDismiss(n.id)}
-                        className="portal-receipt-btn empty"
-                        style={{ fontSize: 11, padding: "2px 8px" }}
-                      >
-                        Dismiss
-                      </button>
+                      </div>
                     </div>
+                    {n.u && <span className="portal-notif-dot" title="Unread notification" />}
                   </div>
-                  {n.u && <span className="portal-notif-dot" title="Unread notification" />}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="portal-emp" style={{ padding: "40px 16px" }}>
-            <div className="portal-ico">
-              <SvgIcon name="bell" />
+                );
+              })}
             </div>
-            <h3>No notifications here</h3>
-            <p>You're all caught up with your pastoral alerts and follow-ups.</p>
-          </div>
-        )}
-      </div>
-
-      {/* Preferences Section */}
-      <div className="portal-cd" style={{ marginTop: 18 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
-          <div style={{ width: 34, height: 34, borderRadius: 8, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <SvgIcon name="gear" />
-          </div>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Notification Delivery Channels &amp; Rules</h3>
-            <small style={{ color: "var(--mu)" }}>Configure which alerts are routed to your pastoral team</small>
-          </div>
+          ) : (
+            <div className="portal-emp" style={{ padding: "40px 16px" }}>
+              <div className="portal-ico">
+                <SvgIcon name="bell" />
+              </div>
+              <h3>No notifications here</h3>
+              <p>You're all caught up with your pastoral alerts and follow-ups.</p>
+            </div>
+          )}
         </div>
 
-        {Object.keys(PREF_LABELS).map((k) => (
-          <div key={k} className="portal-li" style={{ padding: "12px 14px" }}>
-            <div style={{ flex: 1, minWidth: 0, paddingRight: 14 }}>
-              <strong style={{ fontSize: 13.5, display: "block", color: "var(--tx)" }}>
-                {PREF_LABELS[k].title}
-              </strong>
-              <small style={{ color: "var(--mu)", fontSize: 12, lineHeight: 1.4, display: "block", marginTop: 2 }}>
-                {PREF_LABELS[k].desc}
-              </small>
+        {/* Preferences Section */}
+        <div className="portal-cd" style={{ marginTop: 18 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+            <div style={{ width: 34, height: 34, borderRadius: 8, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <SvgIcon name="gear" />
             </div>
-            <button
-              type="button"
-              className={`portal-sw ${(notifPrefs as any)[k] ? "on" : ""}`}
-              onClick={() => onTogglePref(k)}
-              aria-label={PREF_LABELS[k].title}
-            />
+            <div>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Notification Delivery Channels &amp; Rules</h3>
+              <small style={{ color: "var(--mu)" }}>Configure which alerts are routed to your pastoral team</small>
+            </div>
           </div>
-        ))}
-      </div>
-    </>
-  );
+
+          {Object.keys(PREF_LABELS).map((k) => (
+            <div key={k} className="portal-li" style={{ padding: "12px 14px" }}>
+              <div style={{ flex: 1, minWidth: 0, paddingRight: 14 }}>
+                <strong style={{ fontSize: 13.5, display: "block", color: "var(--tx)" }}>
+                  {PREF_LABELS[k].title}
+                </strong>
+                <small style={{ color: "var(--mu)", fontSize: 12, lineHeight: 1.4, display: "block", marginTop: 2 }}>
+                  {PREF_LABELS[k].desc}
+                </small>
+              </div>
+              <button
+                type="button"
+                className={`portal-sw ${(notifPrefs as any)[k] ? "on" : ""}`}
+                onClick={() => onTogglePref(k)}
+                aria-label={PREF_LABELS[k].title}
+              />
+            </div>
+          ))}
+        </div>
+      </>
+      );
 }
 
 /* =====================================================================
@@ -5024,2470 +5094,2515 @@ function NotificationsView({
 function SettingsView({
   church,
   activity,
-  memberCount = 12,
-  sessionsCount = 6,
-  eventsCount = 4,
   onSaveProfile,
   onExportData,
   showToast,
 }: any) {
+  const [settingsSection, setSettingsSection] = useState<
+    null | "profile" | "account" | "branches" | "data"
+  >(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Logo state
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+      // Logo state
+      const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
-  // Church Profile Form
-  const [profileData, setProfileData] = useState({
-    churchName: church.n,
-    denomination: "Pentecostal",
-    leadPastor: "Pastor Adewale",
-    phone: "0801 234 5678",
-    contactEmail: "contact@gracechapel.org",
-    address: "Plot 14, Commercial Avenue, Ikeja, Lagos",
-    website: "www.gracechapel.org",
-    timezone: "West Africa Time (WAT)",
+      // Church Profile Form
+      const [profileData, setProfileData] = useState({
+        churchName: church.n,
+      denomination: "Pentecostal",
+      leadPastor: "Pastor Adewale",
+      phone: "0801 234 5678",
+      contactEmail: "contact@gracechapel.org",
+      address: "Plot 14, Commercial Avenue, Ikeja, Lagos",
+      website: "www.gracechapel.org",
+      timezone: "West Africa Time (WAT)",
   });
 
-  // Section Edit State (allows updating flexible contact fields while onboarding identity stays locked)
-  const [isEditingContact, setIsEditingContact] = useState(false);
-  const [contactForm, setContactForm] = useState({
-    leadPastor: "Pastor Adewale",
-    address: "Plot 14, Commercial Avenue, Ikeja, Lagos",
-    phone: "0801 234 5678",
-    contactEmail: "contact@gracechapel.org",
-    website: "www.gracechapel.org",
-    timezone: "West Africa Time (WAT)",
+      // Section Edit State (allows updating flexible contact fields while onboarding identity stays locked)
+      const [isEditingContact, setIsEditingContact] = useState(false);
+      const [contactForm, setContactForm] = useState({
+        leadPastor: "Pastor Adewale",
+      address: "Plot 14, Commercial Avenue, Ikeja, Lagos",
+      phone: "0801 234 5678",
+      contactEmail: "contact@gracechapel.org",
+      website: "www.gracechapel.org",
+      timezone: "West Africa Time (WAT)",
   });
 
-  // Account Owner Form
-  const [accountData, setAccountData] = useState({
-    name: "Pastor Adewale",
-    phone: "0801 234 5678",
-    email: "adewale@gracechapel.org",
+      // Account Owner Form
+      const [accountData, setAccountData] = useState({
+        name: "Pastor Adewale",
+      phone: "0801 234 5678",
+      email: "adewale@gracechapel.org",
   });
 
-  // Password Update Form
-  const [pwData, setPwData] = useState({
-    cur: "",
-    nw: "",
-    cf: "",
+      // Password Update Form
+      const [pwData, setPwData] = useState({
+        cur: "",
+      nw: "",
+      cf: "",
   });
-  const [showCur, setShowCur] = useState(false);
-  const [showNw, setShowNw] = useState(false);
-  const [showCf, setShowCf] = useState(false);
+      const [showCur, setShowCur] = useState(false);
+      const [showNw, setShowNw] = useState(false);
+      const [showCf, setShowCf] = useState(false);
 
-  // Branches
-  const [branches, setBranches] = useState<Array<{ n: string; a: string }>>([
-    { n: "Main campus", a: "Plot 14, Commercial Avenue, Ikeja, Lagos" },
-  ]);
-  const [isAddBranchOpen, setIsAddBranchOpen] = useState(false);
-  const [branchForm, setBranchForm] = useState({ n: "", a: "" });
+      // Branches
+      const [branches, setBranches] = useState<Array<{ n: string; a: string }>>([
+        {n: "Main campus", a: "Plot 14, Commercial Avenue, Ikeja, Lagos" },
+        ]);
+        const [isAddBranchOpen, setIsAddBranchOpen] = useState(false);
+        const [branchForm, setBranchForm] = useState({n: "", a: "" });
 
-  // Danger Zone Modal
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
+        // Danger Zone Modal
+        const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+        const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("reddox_church_profile");
-      if (saved) {
+        if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          const loadedProfile = {
-            churchName: parsed.churchName || church.n,
-            denomination: parsed.denomination || "Pentecostal",
-            leadPastor: parsed.leadPastor || "Pastor Adewale",
-            phone: parsed.phone || "0801 234 5678",
-            contactEmail: parsed.contactEmail || "contact@gracechapel.org",
-            address: parsed.address || "Plot 14, Commercial Avenue, Ikeja, Lagos",
-            website: parsed.website || "www.gracechapel.org",
-            timezone: parsed.timezone || "West Africa Time (WAT)",
+        const loadedProfile = {
+          churchName: parsed.churchName || church.n,
+        denomination: parsed.denomination || "Pentecostal",
+        leadPastor: parsed.leadPastor || "Pastor Adewale",
+        phone: parsed.phone || "0801 234 5678",
+        contactEmail: parsed.contactEmail || "contact@gracechapel.org",
+        address: parsed.address || "Plot 14, Commercial Avenue, Ikeja, Lagos",
+        website: parsed.website || "www.gracechapel.org",
+        timezone: parsed.timezone || "West Africa Time (WAT)",
           };
-          setProfileData(loadedProfile);
-          setContactForm({
-            leadPastor: loadedProfile.leadPastor,
-            address: loadedProfile.address,
-            phone: loadedProfile.phone,
-            contactEmail: loadedProfile.contactEmail,
-            website: loadedProfile.website,
-            timezone: loadedProfile.timezone,
+        setProfileData(loadedProfile);
+        setContactForm({
+          leadPastor: loadedProfile.leadPastor,
+        address: loadedProfile.address,
+        phone: loadedProfile.phone,
+        contactEmail: loadedProfile.contactEmail,
+        website: loadedProfile.website,
+        timezone: loadedProfile.timezone,
           });
         } catch (e) { }
       }
-      const savedLogo = localStorage.getItem("reddox_church_logo");
-      if (savedLogo) {
-        setLogoUrl(savedLogo);
+        const savedLogo = localStorage.getItem("reddox_church_logo");
+        if (savedLogo) {
+          setLogoUrl(savedLogo);
       }
     }
   }, [church.n]);
 
   const handleSaveContactSection = () => {
     const updated = {
-      ...profileData,
+          ...profileData,
       ...contactForm,
     };
-    setProfileData(updated);
-    if (typeof window !== "undefined") {
+        setProfileData(updated);
+        if (typeof window !== "undefined") {
       try {
         const existing = localStorage.getItem("reddox_church_profile");
-        const prevData = existing ? JSON.parse(existing) : {};
-        localStorage.setItem("reddox_church_profile", JSON.stringify({ ...prevData, ...updated }));
+        const prevData = existing ? JSON.parse(existing) : { };
+        localStorage.setItem("reddox_church_profile", JSON.stringify({...prevData, ...updated }));
       } catch (e) { }
     }
-    onSaveProfile?.(updated);
-    setIsEditingContact(false);
-    showToast?.("Parish contact details updated successfully.");
+        onSaveProfile?.(updated);
+        setIsEditingContact(false);
+        showToast?.("Parish contact details updated successfully.");
   };
 
   const handleCancelContactEdit = () => {
-    setContactForm({
-      leadPastor: profileData.leadPastor,
-      address: profileData.address,
-      phone: profileData.phone,
-      contactEmail: profileData.contactEmail,
-      website: profileData.website,
-      timezone: profileData.timezone,
-    });
-    setIsEditingContact(false);
+          setContactForm({
+            leadPastor: profileData.leadPastor,
+            address: profileData.address,
+            phone: profileData.phone,
+            contactEmail: profileData.contactEmail,
+            website: profileData.website,
+            timezone: profileData.timezone,
+          });
+        setIsEditingContact(false);
   };
 
   const handleCopy = (text: string, key: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      showToast?.(`Copied ${key.toUpperCase()} to clipboard.`);
+          navigator.clipboard.writeText(text);
+        setCopiedKey(key);
+        showToast?.(`Copied ${key.toUpperCase()} to clipboard.`);
       setTimeout(() => setCopiedKey(null), 2200);
     }
   };
 
   const calculatePwStrength = (v: string) => {
-    let s = 0;
+          let s = 0;
     if (v.length >= 8) s++;
-    if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++;
-    if (/\d/.test(v)) s++;
-    if (/[^A-Za-z0-9]/.test(v)) s++;
-    return s;
+        if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++;
+        if (/\d/.test(v)) s++;
+        if (/[^A-Za-z0-9]/.test(v)) s++;
+        return s;
   };
 
   const handleUpdatePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pwData.cur) {
-      showToast?.("Enter your current password.");
-      return;
+          e.preventDefault();
+        if (!pwData.cur) {
+          showToast?.("Enter your current password.");
+        return;
     }
-    if (pwData.nw.length < 8) {
-      showToast?.("New password must be at least 8 characters.");
-      return;
+        if (pwData.nw.length < 8) {
+          showToast?.("New password must be at least 8 characters.");
+        return;
     }
-    if (pwData.nw !== pwData.cf) {
-      showToast?.("Passwords do not match.");
-      return;
+        if (pwData.nw !== pwData.cf) {
+          showToast?.("Passwords do not match.");
+        return;
     }
-    setPwData({ cur: "", nw: "", cf: "" });
-    showToast?.("Password updated successfully (Demo).");
+        setPwData({cur: "", nw: "", cf: "" });
+        showToast?.("Password updated successfully (Demo).");
   };
 
   const handleAddBranchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!branchForm.n.trim()) {
-      showToast?.("Please give the branch a name.");
-      return;
+          e.preventDefault();
+        if (!branchForm.n.trim()) {
+          showToast?.("Please give the branch a name.");
+        return;
     }
-    setBranches((prev) => [...prev, { n: branchForm.n.trim(), a: branchForm.a.trim() }]);
-    setBranchForm({ n: "", a: "" });
-    setIsAddBranchOpen(false);
-    showToast?.("Branch added to church workspace.");
+    setBranches((prev) => [...prev, {n: branchForm.n.trim(), a: branchForm.a.trim() }]);
+        setBranchForm({n: "", a: "" });
+        setIsAddBranchOpen(false);
+        showToast?.("Branch added to church workspace.");
   };
 
   const handleRemoveBranch = (idx: number) => {
-    setBranches((prev) => prev.filter((_, i) => i !== idx));
-    showToast?.("Branch removed.");
+          setBranches((prev) => prev.filter((_, i) => i !== idx));
+        showToast?.("Branch removed.");
   };
 
   const handleDeleteWorkspaceSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (deleteConfirmInput.trim() !== profileData.churchName.trim()) {
-      showToast?.("Church name does not match. Workspace was not deleted.");
-      return;
+          e.preventDefault();
+        if (deleteConfirmInput.trim() !== profileData.churchName.trim()) {
+          showToast?.("Church name does not match. Workspace was not deleted.");
+        return;
     }
-    setIsDeleteModalOpen(false);
-    setDeleteConfirmInput("");
-    showToast?.("Workspace deletion is disabled in demo mode.");
+        setIsDeleteModalOpen(false);
+        setDeleteConfirmInput("");
+        showToast?.("Workspace deletion is disabled in demo mode.");
   };
 
   const getInitials = (name: string) => {
     return (
-      name
+        name
         .split(" ")
         .map((w) => w[0])
         .slice(0, 2)
         .join("")
         .toUpperCase() || "GC"
-    );
+        );
   };
 
-  const pwStrength = calculatePwStrength(pwData.nw);
-  const STRENGTH_COLORS = ["#bdc1c6", "#b3261e", "#d9902f", "#b8862d", "#6d2a3c"];
+        const pwStrength = calculatePwStrength(pwData.nw);
+        const STRENGTH_COLORS = ["#bdc1c6", "#b3261e", "#d9902f", "#b8862d", "#6d2a3c"];
+
+  const SECTION_LABELS: Record<"profile" | "account" | "branches" | "data", string> = {
+    profile: "Church profile",
+    account: "Account & Security",
+    branches: "Branches",
+    data: "Audit & data",
+  };
 
   return (
     <div className="portal-settings-shell">
       <div className="portal-settings-simple-container">
-        {/* Settings Simple Header */}
-        <div className="portal-settings-simple-header">
-          <h1>Settings</h1>
-          <p>
-            <span>{profileData.churchName}</span> &bull;
-            <span>{profileData.denomination}</span> &bull;
-            <span className="portal-verified-chip" style={{ fontSize: 11, padding: "2px 8px" }}>
-              <SvgIcon name="check" />
-              <span>Verified</span>
-            </span>
-          </p>
-        </div>
+        {settingsSection === null ? (
+          <>
+            {/* Settings Header */}
+            <div className="portal-settings-simple-header">
+              <h1>Settings</h1>
+              <p>
+                <span>{profileData.churchName}</span> &bull;{" "}
+                <span>{profileData.denomination}</span>
+              </p>
+            </div>
 
-        {/* Simplified Accordion List (Tap to Expand on Mobile & PC) */}
-        <div className="portal-settings-list">
-          {/* ITEM 1: CHURCH PROFILE */}
-          <details className="portal-setting-details" open>
-            <summary className="portal-setting-summary">
-              <span className="portal-setting-icon">
-                <SvgIcon name="church" />
-              </span>
-              <span className="portal-setting-text">
-                <b>Church profile</b>
-                <span>Name, denomination, contact</span>
-              </span>
-              <span className="portal-setting-chev">
-                <SvgIcon name="arr" />
-              </span>
-            </summary>
-            <div className="portal-setting-body">
-              <div className="portal-setting-field">
-                <label>Church name</label>
-                <div className="portal-setting-readonly-row">
-                  <span>{profileData.churchName}</span>
-                  <small>🔒 Locked</small>
-                </div>
-              </div>
-              <div className="portal-setting-field">
-                <label>Denomination</label>
-                <div className="portal-setting-readonly-row">
-                  <span>{profileData.denomination}</span>
-                  <small>🔒 Locked</small>
-                </div>
-              </div>
-              <div className="portal-setting-field">
-                <label>Lead pastor</label>
-                <input
-                  className="portal-setting-input"
-                  value={contactForm.leadPastor || profileData.leadPastor}
-                  onChange={(e) => setContactForm({ ...contactForm, leadPastor: e.target.value })}
-                  placeholder="Pastor in charge"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Public email</label>
-                <input
-                  type="email"
-                  className="portal-setting-input"
-                  value={contactForm.contactEmail}
-                  onChange={(e) => setContactForm({ ...contactForm, contactEmail: e.target.value })}
-                  placeholder="contact@gracechapel.org"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Phone / WhatsApp</label>
-                <input
-                  type="tel"
-                  className="portal-setting-input"
-                  value={contactForm.phone}
-                  onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
-                  placeholder="0801 234 5678"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Address / location</label>
-                <input
-                  className="portal-setting-input"
-                  value={contactForm.address}
-                  onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })}
-                  placeholder="Plot 14, Commercial Avenue, Ikeja, Lagos"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Public website</label>
-                <input
-                  className="portal-setting-input"
-                  value={contactForm.website}
-                  onChange={(e) => setContactForm({ ...contactForm, website: e.target.value })}
-                  placeholder="www.gracechapel.org"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Regional timezone</label>
-                <select
-                  className="portal-setting-input"
-                  value={contactForm.timezone}
-                  onChange={(e) => setContactForm({ ...contactForm, timezone: e.target.value })}
-                >
-                  <option value="West Africa Time (WAT)">West Africa Time (WAT - GMT+1)</option>
-                  <option value="Greenwich Mean Time (GMT)">Greenwich Mean Time (GMT - GMT+0)</option>
-                  <option value="Central Africa Time (CAT)">Central Africa Time (CAT - GMT+2)</option>
-                  <option value="Eastern Standard Time (EST)">Eastern Standard Time (EST - GMT-5)</option>
-                </select>
-              </div>
+            {/* 4 Clean Navigation Bars Only (Nothing Displayed Below) */}
+            <div className="portal-settings-list">
               <button
                 type="button"
-                className="portal-setting-save-btn"
-                onClick={handleSaveContactSection}
+                className="portal-setting-bar"
+                onClick={() => setSettingsSection("profile")}
               >
-                <SvgIcon name="check" />
-                <span>Save changes</span>
+                <span className="portal-setting-icon">
+                  <SvgIcon name="church" />
+                </span>
+                <span className="portal-setting-text">
+                  <b>Church profile</b>
+                  <span>Name, denomination, contact</span>
+                </span>
+                <span className="portal-setting-arrow">
+                  <SvgIcon name="arrowRight" />
+                </span>
               </button>
-            </div>
-          </details>
 
-          {/* ITEM 2: ACCOUNT & SECURITY */}
-          <details className="portal-setting-details">
-            <summary className="portal-setting-summary">
-              <span className="portal-setting-icon">
-                <SvgIcon name="user" />
-              </span>
-              <span className="portal-setting-text">
-                <b>Account &amp; Security</b>
-                <span>Your name, email, and password</span>
-              </span>
-              <span className="portal-setting-chev">
-                <SvgIcon name="arr" />
-              </span>
-            </summary>
-            <div className="portal-setting-body">
-              <div className="portal-setting-field">
-                <label>Full name</label>
-                <input
-                  className="portal-setting-input"
-                  value={accountData.name}
-                  onChange={(e) => setAccountData({ ...accountData, name: e.target.value })}
-                  placeholder="Pastor Adewale"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Admin email</label>
-                <input
-                  className="portal-setting-input"
-                  value={accountData.email}
-                  onChange={(e) => setAccountData({ ...accountData, email: e.target.value })}
-                  placeholder="adewale@gracechapel.org"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Current password</label>
-                <input
-                  type="password"
-                  className="portal-setting-input"
-                  value={pwData.cur}
-                  onChange={(e) => setPwData({ ...pwData, cur: e.target.value })}
-                  placeholder="Enter current password"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>New password</label>
-                <input
-                  type="password"
-                  className="portal-setting-input"
-                  value={pwData.nw}
-                  onChange={(e) => setPwData({ ...pwData, nw: e.target.value })}
-                  placeholder="At least 8 characters"
-                />
-              </div>
-              <div className="portal-setting-field">
-                <label>Confirm new password</label>
-                <input
-                  type="password"
-                  className="portal-setting-input"
-                  value={pwData.cf}
-                  onChange={(e) => setPwData({ ...pwData, cf: e.target.value })}
-                  placeholder="Re-type new password"
-                />
-              </div>
               <button
                 type="button"
-                className="portal-setting-save-btn"
-                onClick={handleUpdatePassword}
+                className="portal-setting-bar"
+                onClick={() => setSettingsSection("account")}
               >
-                <span>Save changes</span>
+                <span className="portal-setting-icon">
+                  <SvgIcon name="user" />
+                </span>
+                <span className="portal-setting-text">
+                  <b>Account &amp; Security</b>
+                  <span>Your name, email, and password</span>
+                </span>
+                <span className="portal-setting-arrow">
+                  <SvgIcon name="arrowRight" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="portal-setting-bar"
+                onClick={() => setSettingsSection("branches")}
+              >
+                <span className="portal-setting-icon">
+                  <SvgIcon name="pin" />
+                </span>
+                <span className="portal-setting-text">
+                  <b>Branches</b>
+                  <span>{branches.length} {branches.length === 1 ? "branch" : "branches"} &bull; Main campus</span>
+                </span>
+                <span className="portal-setting-arrow">
+                  <SvgIcon name="arrowRight" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="portal-setting-bar"
+                onClick={() => setSettingsSection("data")}
+              >
+                <span className="portal-setting-icon">
+                  <SvgIcon name="db" />
+                </span>
+                <span className="portal-setting-text">
+                  <b>Audit &amp; data</b>
+                  <span>Activity log and data export</span>
+                </span>
+                <span className="portal-setting-arrow">
+                  <SvgIcon name="arrowRight" />
+                </span>
               </button>
             </div>
-          </details>
+          </>
+        ) : (
+          <div className="portal-setting-subpage">
+            <div className="portal-setting-subpage-nav">
+              <button
+                type="button"
+                className="portal-setting-back-btn"
+                onClick={() => setSettingsSection(null)}
+              >
+                <SvgIcon name="arrowLeft" />
+                <span>Back to Settings</span>
+              </button>
+              <h2>{SECTION_LABELS[settingsSection]}</h2>
+            </div>
 
-          {/* ITEM 3: BRANCHES */}
-          <details className="portal-setting-details">
-            <summary className="portal-setting-summary">
-              <span className="portal-setting-icon">
-                <SvgIcon name="pin" />
-              </span>
-              <span className="portal-setting-text">
-                <b>Branches</b>
-                <span>{branches.length} {branches.length === 1 ? "branch" : "branches"} &bull; Main campus</span>
-              </span>
-              <span className="portal-setting-chev">
-                <SvgIcon name="arr" />
-              </span>
-            </summary>
-            <div className="portal-setting-body">
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {branches.map((b, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "10px 14px",
-                      background: "rgba(43, 32, 21, 0.03)",
-                      border: "1px solid var(--bd)",
-                      borderRadius: 10,
-                    }}
-                  >
-                    <div>
-                      <strong>{b.n}</strong>
-                      {i === 0 && (
-                        <span className="portal-verified-chip" style={{ marginLeft: 8, fontSize: 10 }}>
-                          Main
-                        </span>
-                      )}
-                      <small style={{ display: "block", color: "var(--mu)", marginTop: 2 }}>
-                        {b.a || "No address specified"}
-                      </small>
-                    </div>
-                    {i > 0 && (
-                      <button
-                        type="button"
-                        className="portal-btn sm"
-                        onClick={() => handleRemoveBranch(i)}
-                      >
-                        Remove
-                      </button>
-                    )}
+            {settingsSection === "profile" && (
+              <div className="portal-setting-subcard">
+                <div className="portal-setting-field">
+                  <label>Church name</label>
+                  <div className="portal-setting-readonly-row">
+                    <span>{profileData.churchName}</span>
+                    <small>
+                      <SvgIcon name="lock" />
+                      <span>Locked</span>
+                    </small>
                   </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="portal-setting-save-btn"
-                onClick={() => setIsAddBranchOpen(true)}
-              >
-                <SvgIcon name="plus" />
-                <span>Add branch</span>
-              </button>
-            </div>
-          </details>
-
-          {/* ITEM 5: AUDIT, DATA & DANGER ZONE */}
-          <details className="portal-setting-details">
-            <summary className="portal-setting-summary">
-              <span className="portal-setting-icon">
-                <SvgIcon name="db" />
-              </span>
-              <span className="portal-setting-text">
-                <b>Audit &amp; data</b>
-                <span>Activity log and data export</span>
-              </span>
-              <span className="portal-setting-chev">
-                <SvgIcon name="arr" />
-              </span>
-            </summary>
-            <div className="portal-setting-body">
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                </div>
+                <div className="portal-setting-field">
+                  <label>Denomination</label>
+                  <div className="portal-setting-readonly-row">
+                    <span>{profileData.denomination}</span>
+                    <small>
+                      <SvgIcon name="lock" />
+                      <span>Locked</span>
+                    </small>
+                  </div>
+                </div>
+                <div className="portal-setting-field">
+                  <label>Lead pastor</label>
+                  <input
+                    className="portal-setting-input"
+                    value={contactForm.leadPastor || profileData.leadPastor}
+                    onChange={(e) => setContactForm({ ...contactForm, leadPastor: e.target.value })}
+                    placeholder="Pastor in charge"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Public email</label>
+                  <input
+                    type="email"
+                    className="portal-setting-input"
+                    value={contactForm.contactEmail}
+                    onChange={(e) => setContactForm({ ...contactForm, contactEmail: e.target.value })}
+                    placeholder="contact@gracechapel.org"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Phone / WhatsApp</label>
+                  <input
+                    type="tel"
+                    className="portal-setting-input"
+                    value={contactForm.phone}
+                    onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                    placeholder="0801 234 5678"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Address / location</label>
+                  <input
+                    className="portal-setting-input"
+                    value={contactForm.address}
+                    onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })}
+                    placeholder="Plot 14, Commercial Avenue, Ikeja, Lagos"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Public website</label>
+                  <input
+                    className="portal-setting-input"
+                    value={contactForm.website}
+                    onChange={(e) => setContactForm({ ...contactForm, website: e.target.value })}
+                    placeholder="www.gracechapel.org"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Regional timezone</label>
+                  <select
+                    className="portal-setting-input"
+                    value={contactForm.timezone}
+                    onChange={(e) => setContactForm({ ...contactForm, timezone: e.target.value })}
+                  >
+                    <option value="West Africa Time (WAT)">West Africa Time (WAT - GMT+1)</option>
+                    <option value="Greenwich Mean Time (GMT)">Greenwich Mean Time (GMT - GMT+0)</option>
+                    <option value="Central Africa Time (CAT)">Central Africa Time (CAT - GMT+2)</option>
+                    <option value="Eastern Standard Time (EST)">Eastern Standard Time (EST - GMT-5)</option>
+                  </select>
+                </div>
                 <button
                   type="button"
-                  className="portal-setting-sec-btn"
-                  style={{ flex: 1 }}
-                  onClick={onExportData}
+                  className="portal-setting-save-btn"
+                  onClick={handleSaveContactSection}
                 >
-                  <SvgIcon name="dl" />
-                  <span>Export data</span>
+                  <SvgIcon name="check" />
+                  <span>Save changes</span>
                 </button>
               </div>
+            )}
 
-              <div style={{ marginTop: 10 }}>
-                <h4 style={{ margin: "0 0 8px", fontSize: 13.5 }}>Recent Activity Log</h4>
-                <div className="portal-tln">
-                  {activity.slice(0, 4).map((x: any, i: number) => (
-                    <div key={i}>
-                      <b>{x.t || x[0]}</b>
-                      <small>{x.w || x[1] || "Recently"}</small>
+            {settingsSection === "account" && (
+              <div className="portal-setting-subcard">
+                <div className="portal-setting-field">
+                  <label>Full name</label>
+                  <input
+                    className="portal-setting-input"
+                    value={accountData.name}
+                    onChange={(e) => setAccountData({ ...accountData, name: e.target.value })}
+                    placeholder="Pastor Adewale"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Admin email</label>
+                  <input
+                    className="portal-setting-input"
+                    value={accountData.email}
+                    onChange={(e) => setAccountData({ ...accountData, email: e.target.value })}
+                    placeholder="adewale@gracechapel.org"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Current password</label>
+                  <input
+                    type="password"
+                    className="portal-setting-input"
+                    value={pwData.cur}
+                    onChange={(e) => setPwData({ ...pwData, cur: e.target.value })}
+                    placeholder="Enter current password"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>New password</label>
+                  <input
+                    type="password"
+                    className="portal-setting-input"
+                    value={pwData.nw}
+                    onChange={(e) => setPwData({ ...pwData, nw: e.target.value })}
+                    placeholder="At least 8 characters"
+                  />
+                </div>
+                <div className="portal-setting-field">
+                  <label>Confirm new password</label>
+                  <input
+                    type="password"
+                    className="portal-setting-input"
+                    value={pwData.cf}
+                    onChange={(e) => setPwData({ ...pwData, cf: e.target.value })}
+                    placeholder="Re-type new password"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="portal-setting-save-btn"
+                  onClick={handleUpdatePassword}
+                >
+                  <span>Save changes</span>
+                </button>
+              </div>
+            )}
+
+            {settingsSection === "branches" && (
+              <div className="portal-setting-subcard">
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {branches.map((b, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        padding: "12px 14px",
+                        background: "rgba(43, 32, 21, 0.03)",
+                        border: "1px solid var(--bd)",
+                        borderRadius: 12,
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <strong>{b.n}</strong>
+                        {i === 0 && (
+                          <span className="portal-verified-chip" style={{ marginLeft: 8, fontSize: 10 }}>
+                            Main
+                          </span>
+                        )}
+                        <small style={{ display: "block", color: "var(--mu)", marginTop: 2 }}>
+                          {b.a || "No address specified"}
+                        </small>
+                      </div>
+                      {i > 0 && (
+                        <button
+                          type="button"
+                          className="portal-btn sm"
+                          onClick={() => handleRemoveBranch(i)}
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
-              </div>
-
-              <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--bd)" }}>
-                <h4 style={{ color: "var(--er)", margin: "0 0 4px", fontSize: 14 }}>Danger Zone</h4>
-                <p style={{ margin: "0 0 10px", color: "var(--mu)", fontSize: 12.5 }}>
-                  Permanently purge all church records, attendance, and financial ledgers.
-                </p>
                 <button
                   type="button"
-                  className="portal-btn-dg"
-                  onClick={() => setIsDeleteModalOpen(true)}
+                  className="portal-setting-save-btn"
+                  onClick={() => setIsAddBranchOpen(true)}
                 >
-                  <SvgIcon name="trash" />
-                  <span>Delete church workspace</span>
+                  <SvgIcon name="plus" />
+                  <span>Add branch</span>
                 </button>
               </div>
-            </div>
-          </details>
-        </div>
+            )}
+
+            {settingsSection === "data" && (
+              <div className="portal-setting-subcard">
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="portal-setting-sec-btn"
+                    style={{ flex: 1 }}
+                    onClick={onExportData}
+                  >
+                    <SvgIcon name="dl" />
+                    <span>Export data</span>
+                  </button>
+                </div>
+
+                <div>
+                  <h4 style={{ margin: "0 0 8px", fontSize: 13.5 }}>Recent Activity Log</h4>
+                  <div className="portal-tln">
+                    {activity.slice(0, 4).map((x: any, i: number) => (
+                      <div key={i}>
+                        <b>{x.t || x[0]}</b>
+                        <small>{x.w || x[1] || "Recently"}</small>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ paddingTop: 14, borderTop: "1px solid var(--bd)" }}>
+                  <h4 style={{ color: "var(--er)", margin: "0 0 4px", fontSize: 14 }}>Danger Zone</h4>
+                  <p style={{ margin: "0 0 10px", color: "var(--mu)", fontSize: 12.5 }}>
+                    Permanently purge all church records, attendance, and financial ledgers.
+                  </p>
+                  <button
+                    type="button"
+                    className="portal-btn-dg"
+                    onClick={() => setIsDeleteModalOpen(true)}
+                  >
+                    <SvgIcon name="trash" />
+                    <span>Delete church workspace</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* ==============================================================
+          {/* ==============================================================
           MODAL: ADD CAMPUS BRANCH
           ============================================================== */}
-      {isAddBranchOpen && (
-        <div
-          className="portal-mo"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsAddBranchOpen(false);
-          }}
-        >
-          <form className="portal-md" onSubmit={handleAddBranchSubmit}>
-            <h2>Add Campus Branch</h2>
-            <div className="portal-field" style={{ marginBottom: 14 }}>
-              <label>Branch name *</label>
-              <div className="portal-input-wrap">
-                <SvgIcon name="church" />
-                <input
-                  value={branchForm.n}
-                  onChange={(e) => setBranchForm({ ...branchForm, n: e.target.value })}
-                  placeholder="e.g. Lekki Campus"
-                  required
-                  autoFocus
-                />
-              </div>
-            </div>
+          {isAddBranchOpen && (
+            <div
+              className="portal-mo"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsAddBranchOpen(false);
+              }}
+            >
+              <form className="portal-md" onSubmit={handleAddBranchSubmit}>
+                <h2>Add Campus Branch</h2>
+                <div className="portal-field" style={{ marginBottom: 14 }}>
+                  <label>Branch name *</label>
+                  <div className="portal-input-wrap">
+                    <SvgIcon name="church" />
+                    <input
+                      value={branchForm.n}
+                      onChange={(e) => setBranchForm({ ...branchForm, n: e.target.value })}
+                      placeholder="e.g. Lekki Campus"
+                      required
+                      autoFocus
+                    />
+                  </div>
+                </div>
 
-            <div className="portal-field" style={{ marginBottom: 14 }}>
-              <label>Address / location</label>
-              <div className="portal-input-wrap">
-                <SvgIcon name="pin" />
-                <input
-                  value={branchForm.a}
-                  onChange={(e) => setBranchForm({ ...branchForm, a: e.target.value })}
-                  placeholder="Street, area or landmark"
-                />
-              </div>
-            </div>
+                <div className="portal-field" style={{ marginBottom: 14 }}>
+                  <label>Address / location</label>
+                  <div className="portal-input-wrap">
+                    <SvgIcon name="pin" />
+                    <input
+                      value={branchForm.a}
+                      onChange={(e) => setBranchForm({ ...branchForm, a: e.target.value })}
+                      placeholder="Street, area or landmark"
+                    />
+                  </div>
+                </div>
 
-            <div className="portal-mf">
-              <button
-                type="button"
-                className="portal-btn"
-                onClick={() => setIsAddBranchOpen(false)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="portal-btn p">
-                Add branch
-              </button>
+                <div className="portal-mf">
+                  <button
+                    type="button"
+                    className="portal-btn"
+                    onClick={() => setIsAddBranchOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="portal-btn p">
+                    Add branch
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
-        </div>
-      )}
+          )}
 
-      {/* ==============================================================
+          {/* ==============================================================
           MODAL: CONFIRM WORKSPACE DELETION
           ============================================================== */}
-      {isDeleteModalOpen && (
-        <div
-          className="portal-mo"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsDeleteModalOpen(false);
-          }}
-        >
-          <form className="portal-md" onSubmit={handleDeleteWorkspaceSubmit}>
-            <h2 style={{ color: "var(--er)" }}>Delete Church Workspace</h2>
-            <p style={{ margin: "0 0 14px", fontSize: 13.5, color: "var(--tx)" }}>
-              This will permanently purge all database records for <b>{profileData.churchName}</b>.
-              To confirm, please type <strong>{profileData.churchName}</strong> below:
-            </p>
+          {isDeleteModalOpen && (
+            <div
+              className="portal-mo"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsDeleteModalOpen(false);
+              }}
+            >
+              <form className="portal-md" onSubmit={handleDeleteWorkspaceSubmit}>
+                <h2 style={{ color: "var(--er)" }}>Delete Church Workspace</h2>
+                <p style={{ margin: "0 0 14px", fontSize: 13.5, color: "var(--tx)" }}>
+                  This will permanently purge all database records for <b>{profileData.churchName}</b>.
+                  To confirm, please type <strong>{profileData.churchName}</strong> below:
+                </p>
 
-            <div className="portal-field" style={{ marginBottom: 16 }}>
-              <div className="portal-input-wrap">
-                <SvgIcon name="church" />
-                <input
-                  value={deleteConfirmInput}
-                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
-                  placeholder={`Type "${profileData.churchName}"`}
-                  required
-                  autoFocus
-                />
-              </div>
-            </div>
+                <div className="portal-field" style={{ marginBottom: 16 }}>
+                  <div className="portal-input-wrap">
+                    <SvgIcon name="church" />
+                    <input
+                      value={deleteConfirmInput}
+                      onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                      placeholder={`Type "${profileData.churchName}"`}
+                      required
+                      autoFocus
+                    />
+                  </div>
+                </div>
 
-            <div className="portal-mf">
-              <button
-                type="button"
-                className="portal-btn"
-                onClick={() => {
-                  setIsDeleteModalOpen(false);
-                  setDeleteConfirmInput("");
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="portal-btn-dg"
-                disabled={deleteConfirmInput.trim() !== profileData.churchName.trim()}
-              >
-                Permanently Delete
-              </button>
+                <div className="portal-mf">
+                  <button
+                    type="button"
+                    className="portal-btn"
+                    onClick={() => {
+                      setIsDeleteModalOpen(false);
+                      setDeleteConfirmInput("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="portal-btn-dg"
+                    disabled={deleteConfirmInput.trim() !== profileData.churchName.trim()}
+                  >
+                    Permanently Delete
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
+          )}
         </div>
-      )}
-    </div>
-  );
+        );
 }
 
-/* =====================================================================
-   MODAL 1: ADD MEMBER (MANUAL OR PDF / IMAGE ROSTER UPLOAD)
-   ===================================================================== */
-function AddMemberModal({ onClose, onSave }: any) {
+        /* =====================================================================
+           MODAL 1: ADD MEMBER (MANUAL OR PDF / IMAGE ROSTER UPLOAD)
+           ===================================================================== */
+        function AddMemberModal({onClose, onSave}: any) {
   const [tab, setTab] = useState<"manual" | "upload">("manual");
-  const fileInputRef = useRef<HTMLInputElement>(null);
+        const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Manual Form State
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [dept, setDept] = useState("Choir");
-  const [error, setError] = useState("");
+          // Manual Form State
+          const [name, setName] = useState("");
+          const [email, setEmail] = useState("");
+          const [phone, setPhone] = useState("");
+          const [dept, setDept] = useState("Choir");
+          const [error, setError] = useState("");
 
-  // Upload Roster State
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [extractedMembers, setExtractedMembers] = useState<any[]>([]);
-  const [uploadError, setUploadError] = useState("");
+          // Upload Roster State
+          const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+          const [isProcessing, setIsProcessing] = useState(false);
+          const [extractedMembers, setExtractedMembers] = useState<any[]>([]);
+          const [uploadError, setUploadError] = useState("");
 
   const handleManualSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Please enter the member's full name.");
-      return;
+            e.preventDefault();
+          if (!name.trim()) {
+            setError("Please enter the member's full name.");
+          return;
     }
-    onSave({ n: name.trim(), e: email.trim() || "—", ph: phone.trim() || "—", d: dept });
+          onSave({n: name.trim(), e: email.trim() || "—", ph: phone.trim() || "—", d: dept });
   };
 
   // Helper: Decode Adobe ASCII85 encoded byte streams in PDF
   const decodeAscii85 = (str: string): Uint8Array => {
     const clean = str.replace(/\s+/g, "").replace(/<~/, "").replace(/~>.*$/, "");
-    const out: number[] = [];
-    let tuple = 0;
-    let count = 0;
-    for (let i = 0; i < clean.length; i++) {
+          const out: number[] = [];
+          let tuple = 0;
+          let count = 0;
+          for (let i = 0; i < clean.length; i++) {
       const c = clean[i];
-      if (c === "z" && count === 0) {
-        out.push(0, 0, 0, 0);
-        continue;
+          if (c === "z" && count === 0) {
+            out.push(0, 0, 0, 0);
+          continue;
       }
-      const val = c.charCodeAt(0) - 33;
-      if (val < 0 || val > 84) continue;
-      tuple = tuple * 85 + val;
-      count++;
-      if (count === 5) {
-        out.push(
-          (tuple >>> 24) & 0xff,
-          (tuple >>> 16) & 0xff,
-          (tuple >>> 8) & 0xff,
-          tuple & 0xff
-        );
-        tuple = 0;
-        count = 0;
+          const val = c.charCodeAt(0) - 33;
+          if (val < 0 || val > 84) continue;
+          tuple = tuple * 85 + val;
+          count++;
+          if (count === 5) {
+            out.push(
+              (tuple >>> 24) & 0xff,
+              (tuple >>> 16) & 0xff,
+              (tuple >>> 8) & 0xff,
+              tuple & 0xff
+            );
+          tuple = 0;
+          count = 0;
       }
     }
     if (count > 0) {
       for (let i = count; i < 5; i++) tuple = tuple * 85 + 84;
-      for (let i = 0; i < count - 1; i++) out.push((tuple >>> (24 - i * 8)) & 0xff);
+          for (let i = 0; i < count - 1; i++) out.push((tuple >>> (24 - i * 8)) & 0xff);
     }
-    return new Uint8Array(out);
+          return new Uint8Array(out);
   };
 
-  // Helper: Decompress Flate/Deflate streams using native Web Stream API
-  const decompressDeflate = async (bytes: Uint8Array): Promise<string | null> => {
+          // Helper: Decompress Flate/Deflate streams using native Web Stream API
+          const decompressDeflate = async (bytes: Uint8Array): Promise<string | null> => {
     try {
       if (typeof DecompressionStream !== "undefined") {
         const ds = new DecompressionStream("deflate");
-        const writer = ds.writable.getWriter();
-        writer.write(bytes as any);
-        writer.close();
-        const reader = ds.readable.getReader();
-        const chunks: Uint8Array[] = [];
-        while (true) {
-          const { done, value } = await reader.read();
+          const writer = ds.writable.getWriter();
+          writer.write(bytes as any);
+          writer.close();
+          const reader = ds.readable.getReader();
+          const chunks: Uint8Array[] = [];
+          while (true) {
+          const {done, value} = await reader.read();
           if (done) break;
           if (value) chunks.push(value);
         }
         const total = chunks.reduce((acc, c) => acc + c.length, 0);
-        const res = new Uint8Array(total);
-        let off = 0;
-        for (const c of chunks) {
-          res.set(c, off);
+          const res = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            res.set(c, off);
           off += c.length;
         }
-        return new TextDecoder("latin1").decode(res);
+          return new TextDecoder("latin1").decode(res);
       }
     } catch (e) {
-      // Fallback
-    }
-    return null;
+            // Fallback
+          }
+          return null;
   };
 
   // Helper: Generate realistic metadata for extracted member names
   const generateMemberRecord = (fullName: string, index: number) => {
-    let hash = 0;
-    for (let i = 0; i < fullName.length; i++) {
-      hash = (hash << 5) - hash + fullName.charCodeAt(i);
-      hash |= 0;
+            let hash = 0;
+          for (let i = 0; i < fullName.length; i++) {
+            hash = (hash << 5) - hash + fullName.charCodeAt(i);
+          hash |= 0;
     }
-    const positiveHash = Math.abs(hash);
-    const prefixes = ["0803", "0805", "0812", "0708", "0802", "0816", "0905", "0807"];
-    const prefix = prefixes[positiveHash % prefixes.length];
-    const suffix = String(1000000 + (positiveHash % 9000000)).slice(0, 7);
-    const phone = `${prefix} ${suffix.slice(0, 3)} ${suffix.slice(3)}`;
+          const positiveHash = Math.abs(hash);
+          const prefixes = ["0803", "0805", "0812", "0708", "0802", "0816", "0905", "0807"];
+          const prefix = prefixes[positiveHash % prefixes.length];
+          const suffix = String(1000000 + (positiveHash % 9000000)).slice(0, 7);
+          const phone = `${prefix} ${suffix.slice(0, 3)} ${suffix.slice(3)}`;
 
-    const cleanParts = fullName
-      .toLowerCase()
-      .replace(/[^a-z\s]/g, "")
-      .trim()
-      .split(/\s+/);
-    const emailUser =
+          const cleanParts = fullName
+          .toLowerCase()
+          .replace(/[^a-z\s]/g, "")
+          .trim()
+          .split(/\s+/);
+          const emailUser =
       cleanParts.length >= 2 ? `${cleanParts[0]}.${cleanParts[1]}` : cleanParts[0] || "member";
-    const email = `${emailUser}@gmail.com`;
+          const email = `${emailUser}@gmail.com`;
 
-    const dept = DEPARTMENTS[index % DEPARTMENTS.length];
-    return {
-      n: fullName,
-      e: email,
-      ph: phone,
-      d: dept,
+          const dept = DEPARTMENTS[index % DEPARTMENTS.length];
+          return {
+            n: fullName,
+          e: email,
+          ph: phone,
+          d: dept,
     };
   };
 
-  // Helper: Extract complete member roster from PDF binary buffer
-  const parsePdfRoster = async (
-    buffer: ArrayBuffer
-  ): Promise<{ n: string; e: string; ph: string; d: string }[]> => {
+          // Helper: Extract complete member roster from PDF binary buffer
+          const parsePdfRoster = async (
+          buffer: ArrayBuffer
+          ): Promise<{ n: string; e: string; ph: string; d: string }[]> => {
     const uint8 = new Uint8Array(buffer);
-    const latin1 = new TextDecoder("latin1").decode(uint8);
-    const members: { n: string; e: string; ph: string; d: string }[] = [];
-    const seen = new Set<string>();
+          const latin1 = new TextDecoder("latin1").decode(uint8);
+          const members: {n: string; e: string; ph: string; d: string }[] = [];
+          const seen = new Set<string>();
 
-    let idx = 0;
-    while (true) {
+            let idx = 0;
+            while (true) {
       const sIdx = latin1.indexOf("stream", idx);
-      if (sIdx === -1) break;
-      const eIdx = latin1.indexOf("endstream", sIdx);
-      if (eIdx === -1) break;
+            if (sIdx === -1) break;
+            const eIdx = latin1.indexOf("endstream", sIdx);
+            if (eIdx === -1) break;
 
-      const raw = latin1.slice(sIdx + 6, eIdx).trim();
-      idx = eIdx + 9;
+            const raw = latin1.slice(sIdx + 6, eIdx).trim();
+            idx = eIdx + 9;
 
-      let text: string | null = null;
+            let text: string | null = null;
       const tilde = raw.indexOf("~>");
-      if (tilde !== -1) {
+            if (tilde !== -1) {
         const a85 = decodeAscii85(raw.slice(0, tilde + 2));
-        text = await decompressDeflate(a85);
+            text = await decompressDeflate(a85);
       }
-      if (!text) {
+            if (!text) {
         const streamBytes = uint8.slice(sIdx + 6, eIdx);
-        text = await decompressDeflate(streamBytes);
+            text = await decompressDeflate(streamBytes);
       }
-      if (!text) {
-        text = raw;
+            if (!text) {
+              text = raw;
       }
 
       // Extract all text inside parentheses: (Text) Tj or [(T) (e) (x) (t)] TJ
       const matches = [...text.matchAll(/\(([^)]+)\)/g)].map((m) => m[1]);
-      for (const rawItem of matches) {
+            for (const rawItem of matches) {
         const item = rawItem.replace(/\\([\\()])/g, "$1").trim();
-        if (!item || item.length < 3) continue;
+            if (!item || item.length < 3) continue;
 
-        // Skip non-name headers, titles, and PDF styling markers
-        if (/random names/i.test(item)) continue;
-        if (/page \d+/i.test(item)) continue;
-        if (/reportlab/i.test(item)) continue;
-        if (/helvetica/i.test(item)) continue;
-        if (/church/i.test(item) && /roster|register|sheet/i.test(item)) continue;
+            // Skip non-name headers, titles, and PDF styling markers
+            if (/random names/i.test(item)) continue;
+            if (/page \d+/i.test(item)) continue;
+            if (/reportlab/i.test(item)) continue;
+            if (/helvetica/i.test(item)) continue;
+            if (/church/i.test(item) && /roster|register|sheet/i.test(item)) continue;
 
-        // Clean leading numbering like '1. ', '26. ', '#1 ', '1) '
-        const cleaned = item.replace(/^[0-9]+[.)\s-]+\s*/, "").trim();
-        if (cleaned.length < 3) continue;
-        // Must contain letters
-        if (!/[a-zA-Z]{2,}/.test(cleaned)) continue;
+            // Clean leading numbering like '1. ', '26. ', '#1 ', '1) '
+            const cleaned = item.replace(/^[0-9]+[.)\s-]+\s*/, "").trim();
+            if (cleaned.length < 3) continue;
+            // Must contain letters
+            if (!/[a-zA-Z]{2,}/.test(cleaned)) continue;
 
-        const lower = cleaned.toLowerCase();
-        if (!seen.has(lower)) {
-          seen.add(lower);
-          members.push(generateMemberRecord(cleaned, members.length));
+            const lower = cleaned.toLowerCase();
+            if (!seen.has(lower)) {
+              seen.add(lower);
+            members.push(generateMemberRecord(cleaned, members.length));
         }
       }
     }
 
-    // Fallback: If no streams matched, search for direct uncompressed text lines in raw PDF
-    if (!members.length) {
-      const rawMatches = [...latin1.matchAll(/\(([^)]{3,40})\)/g)].map((m) => m[1]);
-      for (const rawItem of rawMatches) {
+            // Fallback: If no streams matched, search for direct uncompressed text lines in raw PDF
+            if (!members.length) {
+      const rawMatches = [...latin1.matchAll(/\(([^)]{3, 40})\)/g)].map((m) => m[1]);
+            for (const rawItem of rawMatches) {
         const cleaned = rawItem
-          .replace(/\\([\\()])/g, "$1")
-          .replace(/^[0-9]+[.)\s-]+\s*/, "")
-          .trim();
-        if (
+            .replace(/\\([\\()])/g, "$1")
+            .replace(/^[0-9]+[.)\s-]+\s*/, "")
+            .trim();
+            if (
           cleaned.length >= 3 &&
-          /[a-zA-Z]{2,}/.test(cleaned) &&
-          !/reportlab|helvetica|font|page/i.test(cleaned)
-        ) {
+            /[a-zA-Z]{2,}/.test(cleaned) &&
+            !/reportlab|helvetica|font|page/i.test(cleaned)
+            ) {
           const lower = cleaned.toLowerCase();
-          if (!seen.has(lower)) {
-            seen.add(lower);
+            if (!seen.has(lower)) {
+              seen.add(lower);
             members.push(generateMemberRecord(cleaned, members.length));
           }
         }
       }
     }
 
-    return members;
+            return members;
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+            const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+              if (!file) return;
 
-    setUploadedFile(file);
-    setIsProcessing(true);
-    setUploadError("");
+              setUploadedFile(file);
+              setIsProcessing(true);
+              setUploadError("");
 
-    const fileName = file.name.toLowerCase();
+              const fileName = file.name.toLowerCase();
 
-    try {
+              try {
       if (fileName.endsWith(".csv") || fileName.endsWith(".txt")) {
         const text = await file.text();
         const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-        const parsed = lines
+              const parsed = lines
           .map((line, idx) => {
             const parts = line.split(/[,;\t]/);
-            const n = parts[0]?.trim() || "";
-            if (!n || /^(name|full name|s\/n|no|id)$/i.test(n)) return null;
-            return {
-              n,
-              e: parts[1]?.includes("@") ? parts[1].trim() : `${n.toLowerCase().replace(/[^a-z]/g, "")}@gmail.com`,
+              const n = parts[0]?.trim() || "";
+              if (!n || /^(name|full name|s\/n|no|id)$/i.test(n)) return null;
+              return {
+                n,
+                e: parts[1]?.includes("@") ? parts[1].trim() : `${n.toLowerCase().replace(/[^a-z]/g, "")}@gmail.com`,
               ph: parts[2]?.trim() || `080${Math.floor(10000000 + Math.random() * 90000000)}`,
               d: parts[3]?.trim() || DEPARTMENTS[idx % DEPARTMENTS.length],
             };
           })
-          .filter(Boolean) as { n: string; e: string; ph: string; d: string }[];
+              .filter(Boolean) as {n: string; e: string; ph: string; d: string }[];
 
-        setExtractedMembers(parsed);
+              setExtractedMembers(parsed);
       } else if (fileName.endsWith(".pdf")) {
         const buffer = await file.arrayBuffer();
-        const extracted = await parsePdfRoster(buffer);
+              const extracted = await parsePdfRoster(buffer);
         if (extracted.length > 0) {
-          setExtractedMembers(extracted);
+                setExtractedMembers(extracted);
         } else {
-          setUploadError("No member names could be extracted from this PDF. Please check the document format.");
+                setUploadError("No member names could be extracted from this PDF. Please check the document format.");
         }
       } else {
-        // Image roster or scanned sheet
-        setTimeout(() => {
-          const sampleExtracted = [
-            generateMemberRecord("Pastor David Adeleke", 0),
-            generateMemberRecord("Sister Kelechi Okon", 1),
-            generateMemberRecord("Brother Femi Alabi", 2),
-            generateMemberRecord("Deaconess Mary Johnson", 3),
-          ];
-          setExtractedMembers(sampleExtracted);
-        }, 600);
+                // Image roster or scanned sheet
+                setTimeout(() => {
+                  const sampleExtracted = [
+                    generateMemberRecord("Pastor David Adeleke", 0),
+                    generateMemberRecord("Sister Kelechi Okon", 1),
+                    generateMemberRecord("Brother Femi Alabi", 2),
+                    generateMemberRecord("Deaconess Mary Johnson", 3),
+                  ];
+                  setExtractedMembers(sampleExtracted);
+                }, 600);
       }
     } catch (err: any) {
-      setUploadError("Error reading document: " + (err?.message || "Please try another file."));
+                setUploadError("Error reading document: " + (err?.message || "Please try another file."));
     } finally {
-      setIsProcessing(false);
+                setIsProcessing(false);
     }
   };
 
   const handleRemoveExtracted = (idx: number) => {
-    setExtractedMembers((prev) => prev.filter((_, i) => i !== idx));
+                setExtractedMembers((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleImportExtracted = () => {
     if (!extractedMembers.length) {
-      setUploadError("No members found to import. Please upload a PDF or image.");
-      return;
+                setUploadError("No members found to import. Please upload a PDF or image.");
+              return;
     }
-    onSave(extractedMembers);
+              onSave(extractedMembers);
   };
 
   const formatFileSize = (bytes: number) => {
     if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+              if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+              return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <div
-        className="portal-md portal-modal-add-member"
-        style={{ maxWidth: 480 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="portal-modal-sheet-handle" />
-        <div className="portal-modal-top-bar">
-          <div>
-            <h2>Add church members</h2>
-            <p className="portal-modal-subtitle">Register new converts, workers, or import full rosters</p>
-          </div>
-          <button
-            type="button"
-            className="portal-modal-close-btn"
-            onClick={onClose}
-            aria-label="Close modal"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Mode Tabs */}
-        <div className="portal-tabs-toggle">
-          <button
-            type="button"
-            className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
-            onClick={() => setTab("manual")}
-          >
-            <SvgIcon name="users" />
-            <span>Add manually</span>
-          </button>
-          <button
-            type="button"
-            className={`portal-tab-btn ${tab === "upload" ? "active" : ""}`}
-            onClick={() => setTab("upload")}
-          >
-            <SvgIcon name="file" />
-            <span>Upload PDF / Image</span>
-          </button>
-        </div>
-
-        {/* TAB 1: MANUAL ENTRY */}
-        {tab === "manual" && (
-          <form onSubmit={handleManualSubmit} noValidate>
-            <div className={`portal-fi ${error ? "bad" : ""}`}>
-              <label>Full Name *</label>
-              <input
-                placeholder="e.g. Grace Okafor"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError("");
-                }}
-                required
-              />
-              <div className="er">{error}</div>
-            </div>
-
-            <div className="portal-fi">
-              <label>Email Address</label>
-              <input
-                type="email"
-                placeholder="grace@mail.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="portal-fi">
-              <label>Phone Number</label>
-              <input
-                placeholder="0801 234 5678"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-            </div>
-
-            <div className="portal-fi">
-              <label>Ministry Department</label>
-              <select value={dept} onChange={(e) => setDept(e.target.value)}>
-                {DEPARTMENTS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="portal-mf">
-              <button type="button" onClick={onClose} className="portal-btn">
-                Cancel
-              </button>
-              <button type="submit" className="portal-btn p">
-                Add member
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* TAB 2: PDF / IMAGE UPLOAD */}
-        {tab === "upload" && (
-          <div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,image/*,.csv,.txt"
-              style={{ display: "none" }}
-              onChange={handleFileUpload}
-            />
-
-            {!uploadedFile ? (
-              <div
-                className="portal-dropzone"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <div className="portal-dropzone-icon">
-                  <SvgIcon name="upload" />
-                </div>
-                <h4>Upload Member List (PDF or Image)</h4>
-                <p>Click or drag a PDF roster or photo of your member register</p>
-                <div className="portal-file-badge">
-                  <SvgIcon name="file" />
-                  <span>PDF (Recommended)</span>
-                  <span className="portal-dot-sep">·</span>
-                  <SvgIcon name="image" />
-                  <span>Photo / Image</span>
-                  <span className="portal-dot-sep">·</span>
-                  <span>CSV</span>
-                </div>
-              </div>
-            ) : (
-              <div>
-                {/* Uploaded File Info Card */}
-                <div className="portal-file-card">
-                  <div className="portal-file-info">
-                    <SvgIcon name="file" />
+              return (
+              <div className="portal-mo" onClick={onClose}>
+                <div
+                  className="portal-md portal-modal-add-member"
+                  style={{ maxWidth: 480 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="portal-modal-sheet-handle" />
+                  <div className="portal-modal-top-bar">
                     <div>
-                      <div className="portal-file-name">{uploadedFile.name}</div>
-                      <div className="portal-file-size">
-                        {formatFileSize(uploadedFile.size)} · {isProcessing ? "Analyzing roster..." : "Ready to import"}
+                      <h2>Add church members</h2>
+                      <p className="portal-modal-subtitle">Register new converts, workers, or import full rosters</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="portal-modal-close-btn"
+                      onClick={onClose}
+                      aria-label="Close modal"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  {/* Mode Tabs */}
+                  <div className="portal-tabs-toggle">
+                    <button
+                      type="button"
+                      className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
+                      onClick={() => setTab("manual")}
+                    >
+                      <SvgIcon name="users" />
+                      <span>Add manually</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`portal-tab-btn ${tab === "upload" ? "active" : ""}`}
+                      onClick={() => setTab("upload")}
+                    >
+                      <SvgIcon name="file" />
+                      <span>Upload PDF / Image</span>
+                    </button>
+                  </div>
+
+                  {/* TAB 1: MANUAL ENTRY */}
+                  {tab === "manual" && (
+                    <form onSubmit={handleManualSubmit} noValidate>
+                      <div className={`portal-fi ${error ? "bad" : ""}`}>
+                        <label>Full Name *</label>
+                        <input
+                          placeholder="e.g. Grace Okafor"
+                          value={name}
+                          onChange={(e) => {
+                            setName(e.target.value);
+                            setError("");
+                          }}
+                          required
+                        />
+                        <div className="er">{error}</div>
                       </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadedFile(null);
-                      setExtractedMembers([]);
-                    }}
-                    className="portal-srch-clear"
-                    style={{ position: "static", transform: "none" }}
-                    title="Remove file"
-                  >
-                    ✕
-                  </button>
-                </div>
 
-                {isProcessing ? (
-                  <div style={{ textAlign: "center", padding: "20px 0", color: "var(--mu)" }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>Extracting member roster from PDF…</div>
-                    <small style={{ opacity: 0.8 }}>Reading names, phone numbers, and departments</small>
-                  </div>
-                ) : extractedMembers.length > 0 ? (
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13, color: "var(--tx)" }}>
-                        Detected Members ({extractedMembers.length.toLocaleString()})
-                      </strong>
-                      <small style={{ color: "var(--mu)" }}>
-                        Ready to import
-                      </small>
-                    </div>
+                      <div className="portal-fi">
+                        <label>Email Address</label>
+                        <input
+                          type="email"
+                          placeholder="grace@mail.com"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                        />
+                      </div>
 
-                    <div className="portal-extracted-preview" style={{ maxHeight: 240, overflowY: "auto" }}>
-                      {extractedMembers.slice(0, 50).map((m, idx) => (
-                        <div key={idx} className="portal-extracted-row">
-                          <div>
-                            <span className="portal-extracted-name">{m.n}</span>
-                            <span className="portal-extracted-sub">
-                              {m.d} · {m.ph}
-                            </span>
+                      <div className="portal-fi">
+                        <label>Phone Number</label>
+                        <input
+                          placeholder="0801 234 5678"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="portal-fi">
+                        <label>Ministry Department</label>
+                        <select value={dept} onChange={(e) => setDept(e.target.value)}>
+                          {DEPARTMENTS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="portal-mf">
+                        <button type="button" onClick={onClose} className="portal-btn">
+                          Cancel
+                        </button>
+                        <button type="submit" className="portal-btn p">
+                          Add member
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* TAB 2: PDF / IMAGE UPLOAD */}
+                  {tab === "upload" && (
+                    <div>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".pdf,image/*,.csv,.txt"
+                        style={{ display: "none" }}
+                        onChange={handleFileUpload}
+                      />
+
+                      {!uploadedFile ? (
+                        <div
+                          className="portal-dropzone"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          <div className="portal-dropzone-icon">
+                            <SvgIcon name="upload" />
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveExtracted(idx)}
-                            style={{
-                              border: 0,
-                              background: "none",
-                              color: "var(--mu)",
-                              cursor: "pointer",
-                              fontSize: 14,
-                            }}
-                            title="Remove from import"
-                          >
-                            ✕
-                          </button>
+                          <h4>Upload Member List (PDF or Image)</h4>
+                          <p>Click or drag a PDF roster or photo of your member register</p>
+                          <div className="portal-file-badge">
+                            <SvgIcon name="file" />
+                            <span>PDF (Recommended)</span>
+                            <span className="portal-dot-sep">·</span>
+                            <SvgIcon name="image" />
+                            <span>Photo / Image</span>
+                            <span className="portal-dot-sep">·</span>
+                            <span>CSV</span>
+                          </div>
                         </div>
-                      ))}
-                      {extractedMembers.length > 50 && (
-                        <div style={{ padding: "8px 12px", textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--bl)", background: "rgba(109, 42, 60, 0.06)", borderRadius: 8, margin: "6px 0" }}>
-                          + {(extractedMembers.length - 50).toLocaleString()} more members ready (all {extractedMembers.length.toLocaleString()} will be imported)
+                      ) : (
+                        <div>
+                          {/* Uploaded File Info Card */}
+                          <div className="portal-file-card">
+                            <div className="portal-file-info">
+                              <SvgIcon name="file" />
+                              <div>
+                                <div className="portal-file-name">{uploadedFile.name}</div>
+                                <div className="portal-file-size">
+                                  {formatFileSize(uploadedFile.size)} · {isProcessing ? "Analyzing roster..." : "Ready to import"}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUploadedFile(null);
+                                setExtractedMembers([]);
+                              }}
+                              className="portal-srch-clear"
+                              style={{ position: "static", transform: "none" }}
+                              title="Remove file"
+                            >
+                              ✕
+                            </button>
+                          </div>
+
+                          {isProcessing ? (
+                            <div style={{ textAlign: "center", padding: "20px 0", color: "var(--mu)" }}>
+                              <div style={{ fontSize: 13, fontWeight: 600 }}>Extracting member roster from PDF…</div>
+                              <small style={{ opacity: 0.8 }}>Reading names, phone numbers, and departments</small>
+                            </div>
+                          ) : extractedMembers.length > 0 ? (
+                            <div>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                                <strong style={{ fontSize: 13, color: "var(--tx)" }}>
+                                  Detected Members ({extractedMembers.length.toLocaleString()})
+                                </strong>
+                                <small style={{ color: "var(--mu)" }}>
+                                  Ready to import
+                                </small>
+                              </div>
+
+                              <div className="portal-extracted-preview" style={{ maxHeight: 240, overflowY: "auto" }}>
+                                {extractedMembers.slice(0, 50).map((m, idx) => (
+                                  <div key={idx} className="portal-extracted-row">
+                                    <div>
+                                      <span className="portal-extracted-name">{m.n}</span>
+                                      <span className="portal-extracted-sub">
+                                        {m.d} · {m.ph}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveExtracted(idx)}
+                                      style={{
+                                        border: 0,
+                                        background: "none",
+                                        color: "var(--mu)",
+                                        cursor: "pointer",
+                                        fontSize: 14,
+                                      }}
+                                      title="Remove from import"
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                ))}
+                                {extractedMembers.length > 50 && (
+                                  <div style={{ padding: "8px 12px", textAlign: "center", fontSize: 12, fontWeight: 600, color: "var(--bl)", background: "rgba(109, 42, 60, 0.06)", borderRadius: 8, margin: "6px 0" }}>
+                                    + {(extractedMembers.length - 50).toLocaleString()} more members ready (all {extractedMembers.length.toLocaleString()} will be imported)
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {uploadError && (
+                            <div style={{ color: "var(--er)", fontSize: 12.5, marginBottom: 12, fontWeight: 600 }}>
+                              {uploadError}
+                            </div>
+                          )}
                         </div>
                       )}
+
+                      <div className="portal-mf">
+                        <button type="button" onClick={onClose} className="portal-btn">
+                          Cancel
+                        </button>
+                        {uploadedFile && extractedMembers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleImportExtracted}
+                            disabled={isProcessing}
+                            className="portal-btn p"
+                          >
+                            Import {extractedMembers.length.toLocaleString()} to Dashboard &rarr;
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ) : null}
-
-                {uploadError && (
-                  <div style={{ color: "var(--er)", fontSize: 12.5, marginBottom: 12, fontWeight: 600 }}>
-                    {uploadError}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            )}
-
-            <div className="portal-mf">
-              <button type="button" onClick={onClose} className="portal-btn">
-                Cancel
-              </button>
-              {uploadedFile && extractedMembers.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleImportExtracted}
-                  disabled={isProcessing}
-                  className="portal-btn p"
-                >
-                  Import {extractedMembers.length.toLocaleString()} to Dashboard &rarr;
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+              );
 }
 
-/* =====================================================================
-   MODAL 2: EDIT MEMBER DETAILS
-   ===================================================================== */
-function EditMemberModal({ member, onClose, onSave }: any) {
+              /* =====================================================================
+                 MODAL 2: EDIT MEMBER DETAILS
+                 ===================================================================== */
+              function EditMemberModal({member, onClose, onSave}: any) {
   const [name, setName] = useState(member.n);
-  const [email, setEmail] = useState(member.e);
-  const [phone, setPhone] = useState(member.ph);
-  const [dept, setDept] = useState(member.d);
-  const [error, setError] = useState("");
+              const [email, setEmail] = useState(member.e);
+              const [phone, setPhone] = useState(member.ph);
+              const [dept, setDept] = useState(member.d);
+              const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Name is required.");
-      return;
+                e.preventDefault();
+              if (!name.trim()) {
+                setError("Name is required.");
+              return;
     }
-    onSave({ id: member.id, n: name.trim(), e, ph: phone, d: dept });
+              onSave({id: member.id, n: name.trim(), e, ph: phone, d: dept });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-      >
-        <h2>Member details</h2>
-
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Full Name</label>
-          <input
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="er">{error}</div>
-        </div>
-
-        <div className="portal-fi">
-          <label>Email</label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </div>
-
-        <div className="portal-fi">
-          <label>Phone</label>
-          <input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-        </div>
-
-        <div className="portal-fi">
-          <label>Department</label>
-          <select value={dept} onChange={(e) => setDept(e.target.value)}>
-            {DEPARTMENTS.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <small style={{ color: "var(--mu)", display: "block", marginBottom: 12 }}>
-          Member since {member.j}
-        </small>
-
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Save changes
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-/* =====================================================================
-   RECEIPT VIEWER MODAL
-   ===================================================================== */
-function ReceiptViewerModal({ receipt, onClose }: { receipt: any; onClose: () => void }) {
-  if (!receipt) return null;
-
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <div
-        className="portal-md portal-receipt-modal-card"
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 540 }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 8,
-                background: "var(--rd6)",
-                color: "var(--rd)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <SvgIcon name="file" />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
-                {receipt.title || "Transaction Slip"}
-              </h3>
-              <small style={{ color: "var(--mu)", fontSize: 12 }}>
-                {receipt.date || "Today"} · {receipt.category || "Treasury"}
-              </small>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="portal-srch-clear"
-            style={{ position: "static", transform: "none" }}
-            title="Close modal"
-          >
-            ✕
-          </button>
-        </div>
-
-        {receipt.image ? (
-          <div
-            style={{
-              marginBottom: 16,
-              borderRadius: 12,
-              overflow: "hidden",
-              border: "1px solid var(--bd)",
-              background: "#0c0a09",
-              textAlign: "center",
-              maxHeight: 380,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 6,
-            }}
-          >
-            <img
-              src={receipt.image}
-              alt="Receipt Voucher"
-              style={{
-                maxWidth: "100%",
-                maxHeight: 360,
-                objectFit: "contain",
-                display: "block",
-                borderRadius: 6,
-              }}
-            />
-          </div>
-        ) : (
-          <div className="portal-receipt-voucher">
-            <div className="portal-receipt-voucher-header">
-              <span className="portal-receipt-seal">OFFICIAL TREASURY VOUCHER</span>
-              <span className="portal-receipt-ref">
-                REF: {receipt.ref || `TX-${Math.floor(100000 + Math.random() * 900000)}`}
-              </span>
-            </div>
-            <div className="portal-receipt-voucher-body">
-              <div className="portal-receipt-row">
-                <span>Category / Fund</span>
-                <strong>{receipt.category || "General Fund"}</strong>
-              </div>
-              <div className="portal-receipt-row">
-                <span>Payer / Payee</span>
-                <strong>{receipt.party || "Congregation Member"}</strong>
-              </div>
-              <div className="portal-receipt-row">
-                <span>Date Logged</span>
-                <strong>{receipt.date || "Today"}</strong>
-              </div>
-              <div className="portal-receipt-row total">
-                <span>Amount Remitted</span>
-                <strong style={{ color: "var(--rd)", fontSize: 18, fontWeight: 800 }}>
-                  {formatNaira(receipt.amount || 0)}
-                </strong>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: 16,
-            paddingTop: 12,
-            borderTop: "1px solid var(--bd)",
-          }}
-        >
-          <span style={{ fontSize: 12, color: "var(--mu)" }}>
-            {receipt.fileName ? receipt.fileName : "Audited digital treasury record"}
-          </span>
-          <div style={{ display: "flex", gap: 8 }}>
-            {receipt.image && (
-              <a
-                href={receipt.image}
-                download={receipt.fileName || "receipt.png"}
-                className="portal-btn sm"
-                style={{ textDecoration: "none" }}
-              >
-                Download Slip
-              </a>
-            )}
-            <button type="button" onClick={onClose} className="portal-btn sm p">
-              Close
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* =====================================================================
-   MODAL 3: RECORD GIVING (WITH SLIP / RECEIPT UPLOAD)
-   ===================================================================== */
-function RecordGivingModal({ members, onClose, onSave }: any) {
-  const [tab, setTab] = useState<"manual" | "upload">("manual");
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const manualFileInputRef = useRef<HTMLInputElement>(null);
-
-  const [memberId, setMemberId] = useState(members[0]?.id || 1);
-  const [type, setType] = useState("Tithe");
-  const [amount, setAmount] = useState("");
-  const [error, setError] = useState("");
-
-  // Receipt image attachment state
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receiptPreview, setReceiptPreview] = useState<string>("");
-  const [receiptName, setReceiptName] = useState<string>("");
-
-  const processFile = (file: File) => {
-    setReceiptFile(file);
-    setReceiptName(file.name);
-    if (file.type.startsWith("image/")) {
-      const reader = new FileReader();
-      reader.onload = (loadEv) => {
-        setReceiptPreview(loadEv.target?.result as string);
-      };
-      reader.readAsDataURL(file);
-    } else {
-      setReceiptPreview("");
-    }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processFile(file);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processFile(file);
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const a = Number(amount);
-    if (!(a > 0)) {
-      setError("Please enter a valid donation amount above zero.");
-      return;
-    }
-    onSave({
-      m: Number(memberId),
-      t: type,
-      a,
-      receiptImage: receiptPreview || undefined,
-      receiptName: receiptName || undefined,
-      ref: `TX-${Math.floor(100000 + Math.random() * 900000)}`,
-    });
-  };
-
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <div className="portal-md" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 540 }}>
-        <h2>Record giving &amp; tithe</h2>
-
-        {/* Tab Toggle */}
-        <div className="portal-tabs-toggle" style={{ marginBottom: 16 }}>
-          <button
-            type="button"
-            className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
-            onClick={() => setTab("manual")}
-          >
-            Manual Entry
-          </button>
-          <button
-            type="button"
-            className={`portal-tab-btn ${tab === "upload" ? "active" : ""}`}
-            onClick={() => setTab("upload")}
-          >
-            Upload Slip / Receipt
-          </button>
-        </div>
-
-        {/* TAB 1: MANUAL ENTRY */}
-        {tab === "manual" && (
-          <form onSubmit={handleSubmit} noValidate>
-            <div className="portal-fi">
-              <label>Member Donor</label>
-              <select
-                value={memberId}
-                onChange={(e) => setMemberId(Number(e.target.value))}
-              >
-                {members.map((m: any) => (
-                  <option key={m.id} value={m.id}>
-                    {m.n} ({m.d})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="portal-fi">
-              <label>Category</label>
-              <select value={type} onChange={(e) => setType(e.target.value)}>
-                {GIVING_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className={`portal-fi ${error ? "bad" : ""}`}>
-              <label>Amount (₦)</label>
-              <input
-                type="number"
-                placeholder="15000"
-                value={amount}
-                onChange={(e) => {
-                  setAmount(e.target.value);
-                  setError("");
-                }}
-              />
-              <div className="er">{error}</div>
-            </div>
-
-            {/* Receipt Attachment Section */}
-            <div className="portal-fi">
-              <label>Attach Payment Proof / Bank Slip (Optional)</label>
-              <input
-                ref={manualFileInputRef}
-                type="file"
-                accept="image/*,.pdf"
-                style={{ display: "none" }}
-                onChange={handleFileChange}
-              />
-              {receiptName ? (
-                <div className="portal-receipt-thumb">
-                  {receiptPreview ? (
-                    <img src={receiptPreview} alt="Receipt preview" className="portal-receipt-thumb-img" />
-                  ) : (
-                    <div style={{ width: 52, height: 52, borderRadius: 6, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <SvgIcon name="file" />
-                    </div>
-                  )}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {receiptName}
-                    </div>
-                    <small style={{ color: "var(--mu)" }}>
-                      {receiptFile ? formatFileSize(receiptFile.size) : "Attached"}
-                    </small>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReceiptFile(null);
-                      setReceiptPreview("");
-                      setReceiptName("");
-                    }}
-                    className="portal-srch-clear"
-                    style={{ position: "static", transform: "none" }}
-                    title="Remove attachment"
-                  >
-                    ✕
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="portal-receipt-btn"
-                  onClick={() => manualFileInputRef.current?.click()}
-                  style={{ width: "100%", justifyContent: "center", padding: "10px" }}
+              return (
+              <div className="portal-mo" onClick={onClose}>
+                <form
+                  className="portal-md"
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleSubmit}
+                  noValidate
                 >
-                  <SvgIcon name="upload" />
-                  <span>Attach Bank Slip / Transfer Screenshot</span>
-                </button>
-              )}
-            </div>
-
-            <div className="portal-mf">
-              <button type="button" onClick={onClose} className="portal-btn">
-                Cancel
-              </button>
-              <button type="submit" className="portal-btn p">
-                Record giving
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* TAB 2: UPLOAD RECEIPT / SLIP FIRST */}
-        {tab === "upload" && (
-          <div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,.pdf"
-              style={{ display: "none" }}
-              onChange={handleFileChange}
-            />
-
-            {!receiptName ? (
-              <div
-                className="portal-dropzone"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={handleDrop}
-              >
-                <div className="portal-dropzone-icon">
-                  <SvgIcon name="upload" />
-                </div>
-                <h4>Upload Bank Transfer Slip or Cheque</h4>
-                <p>Click or drag a screenshot of bank transfer, POS slip or cheque</p>
-                <div className="portal-file-badge">
-                  <SvgIcon name="image" />
-                  <span>JPG, PNG</span>
-                  <span className="portal-dot-sep">·</span>
-                  <SvgIcon name="file" />
-                  <span>PDF Receipt</span>
-                </div>
-              </div>
-            ) : (
-              <div>
-                {/* Uploaded File Info Card */}
-                <div className="portal-receipt-thumb" style={{ marginBottom: 16 }}>
-                  {receiptPreview ? (
-                    <img src={receiptPreview} alt="Receipt preview" className="portal-receipt-thumb-img" />
-                  ) : (
-                    <div style={{ width: 52, height: 52, borderRadius: 6, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <SvgIcon name="file" />
-                    </div>
-                  )}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {receiptName}
-                    </div>
-                    <small style={{ color: "var(--mu)" }}>
-                      {receiptFile ? formatFileSize(receiptFile.size) : "Ready"} · Verified payment proof
-                    </small>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReceiptFile(null);
-                      setReceiptPreview("");
-                      setReceiptName("");
-                    }}
-                    className="portal-srch-clear"
-                    style={{ position: "static", transform: "none" }}
-                    title="Change file"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <form onSubmit={handleSubmit} noValidate>
-                  <div className="portal-fi">
-                    <label>Member Donor</label>
-                    <select
-                      value={memberId}
-                      onChange={(e) => setMemberId(Number(e.target.value))}
-                    >
-                      {members.map((m: any) => (
-                        <option key={m.id} value={m.id}>
-                          {m.n} ({m.d})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="portal-fi">
-                    <label>Category</label>
-                    <select value={type} onChange={(e) => setType(e.target.value)}>
-                      {GIVING_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <h2>Member details</h2>
 
                   <div className={`portal-fi ${error ? "bad" : ""}`}>
-                    <label>Amount on Slip (₦)</label>
+                    <label>Full Name</label>
                     <input
-                      type="number"
-                      placeholder="e.g. 50000"
-                      value={amount}
+                      value={name}
                       onChange={(e) => {
-                        setAmount(e.target.value);
+                        setName(e.target.value);
                         setError("");
                       }}
-                      autoFocus
                     />
                     <div className="er">{error}</div>
                   </div>
+
+                  <div className="portal-fi">
+                    <label>Email</label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="portal-fi">
+                    <label>Phone</label>
+                    <input
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="portal-fi">
+                    <label>Department</label>
+                    <select value={dept} onChange={(e) => setDept(e.target.value)}>
+                      {DEPARTMENTS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <small style={{ color: "var(--mu)", display: "block", marginBottom: 12 }}>
+                    Member since {member.j}
+                  </small>
 
                   <div className="portal-mf">
                     <button type="button" onClick={onClose} className="portal-btn">
                       Cancel
                     </button>
                     <button type="submit" className="portal-btn p">
-                      Record giving from slip
+                      Save changes
                     </button>
                   </div>
                 </form>
               </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+              );
 }
 
-/* =====================================================================
-   MODAL 4: ADD EXPENSE (WITH INVOICE / RECEIPT UPLOAD)
-   ===================================================================== */
-function AddExpenseModal({ onClose, onSave }: any) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [desc, setDesc] = useState("");
-  const [category, setCategory] = useState("Equipment");
-  const [amount, setAmount] = useState("");
-  const [error, setError] = useState("");
+              /* =====================================================================
+                 RECEIPT VIEWER MODAL
+                 ===================================================================== */
+              function ReceiptViewerModal({receipt, onClose}: {receipt: any; onClose: () => void }) {
+  if (!receipt) return null;
 
-  // Invoice / receipt file attachment
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receiptPreview, setReceiptPreview] = useState<string>("");
-  const [receiptName, setReceiptName] = useState<string>("");
+              return (
+              <div className="portal-mo" onClick={onClose}>
+                <div
+                  className="portal-md portal-receipt-modal-card"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ maxWidth: 540 }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: 8,
+                          background: "var(--rd6)",
+                          color: "var(--rd)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <SvgIcon name="file" />
+                      </div>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+                          {receipt.title || "Transaction Slip"}
+                        </h3>
+                        <small style={{ color: "var(--mu)", fontSize: 12 }}>
+                          {receipt.date || "Today"} · {receipt.category || "Treasury"}
+                        </small>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="portal-srch-clear"
+                      style={{ position: "static", transform: "none" }}
+                      title="Close modal"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  {receipt.image ? (
+                    <div
+                      style={{
+                        marginBottom: 16,
+                        borderRadius: 12,
+                        overflow: "hidden",
+                        border: "1px solid var(--bd)",
+                        background: "#0c0a09",
+                        textAlign: "center",
+                        maxHeight: 380,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: 6,
+                      }}
+                    >
+                      <img
+                        src={receipt.image}
+                        alt="Receipt Voucher"
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: 360,
+                          objectFit: "contain",
+                          display: "block",
+                          borderRadius: 6,
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="portal-receipt-voucher">
+                      <div className="portal-receipt-voucher-header">
+                        <span className="portal-receipt-seal">OFFICIAL TREASURY VOUCHER</span>
+                        <span className="portal-receipt-ref">
+                          REF: {receipt.ref || `TX-${Math.floor(100000 + Math.random() * 900000)}`}
+                        </span>
+                      </div>
+                      <div className="portal-receipt-voucher-body">
+                        <div className="portal-receipt-row">
+                          <span>Category / Fund</span>
+                          <strong>{receipt.category || "General Fund"}</strong>
+                        </div>
+                        <div className="portal-receipt-row">
+                          <span>Payer / Payee</span>
+                          <strong>{receipt.party || "Congregation Member"}</strong>
+                        </div>
+                        <div className="portal-receipt-row">
+                          <span>Date Logged</span>
+                          <strong>{receipt.date || "Today"}</strong>
+                        </div>
+                        <div className="portal-receipt-row total">
+                          <span>Amount Remitted</span>
+                          <strong style={{ color: "var(--rd)", fontSize: 18, fontWeight: 800 }}>
+                            {formatNaira(receipt.amount || 0)}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginTop: 16,
+                      paddingTop: 12,
+                      borderTop: "1px solid var(--bd)",
+                    }}
+                  >
+                    <span style={{ fontSize: 12, color: "var(--mu)" }}>
+                      {receipt.fileName ? receipt.fileName : "Audited digital treasury record"}
+                    </span>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {receipt.image && (
+                        <a
+                          href={receipt.image}
+                          download={receipt.fileName || "receipt.png"}
+                          className="portal-btn sm"
+                          style={{ textDecoration: "none" }}
+                        >
+                          Download Slip
+                        </a>
+                      )}
+                      <button type="button" onClick={onClose} className="portal-btn sm p">
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              );
+}
+
+              /* =====================================================================
+                 MODAL 3: RECORD GIVING (WITH SLIP / RECEIPT UPLOAD)
+                 ===================================================================== */
+              function RecordGivingModal({members, onClose, onSave}: any) {
+  const [tab, setTab] = useState<"manual" | "upload">("manual");
+              const fileInputRef = useRef<HTMLInputElement>(null);
+                const manualFileInputRef = useRef<HTMLInputElement>(null);
+
+                  const [memberId, setMemberId] = useState(members[0]?.id || 1);
+                  const [type, setType] = useState("Tithe");
+                  const [amount, setAmount] = useState("");
+                  const [error, setError] = useState("");
+
+                  // Receipt image attachment state
+                  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+                  const [receiptPreview, setReceiptPreview] = useState<string>("");
+                    const [receiptName, setReceiptName] = useState<string>("");
 
   const processFile = (file: File) => {
-    setReceiptFile(file);
-    setReceiptName(file.name);
-    if (file.type.startsWith("image/")) {
+                        setReceiptFile(file);
+                      setReceiptName(file.name);
+                      if (file.type.startsWith("image/")) {
       const reader = new FileReader();
       reader.onload = (loadEv) => {
-        setReceiptPreview(loadEv.target?.result as string);
+                        setReceiptPreview(loadEv.target?.result as string);
       };
-      reader.readAsDataURL(file);
+                      reader.readAsDataURL(file);
     } else {
-      setReceiptPreview("");
+                        setReceiptPreview("");
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+                      const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      processFile(file);
+                        if (file) {
+                          processFile(file);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+                          e.preventDefault();
+                        const file = e.dataTransfer.files?.[0];
+                        if (file) {
+                          processFile(file);
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const a = Number(amount);
-    if (!desc.trim()) {
-      setError("Please describe the expense item.");
-      return;
+                          e.preventDefault();
+                        const a = Number(amount);
+    if (!(a > 0)) {
+                          setError("Please enter a valid donation amount above zero.");
+                        return;
+    }
+                        onSave({
+                          m: Number(memberId),
+                        t: type,
+                        a,
+                        receiptImage: receiptPreview || undefined,
+                        receiptName: receiptName || undefined,
+                        ref: `TX-${Math.floor(100000 + Math.random() * 900000)}`,
+    });
+  };
+
+                        return (
+                        <div className="portal-mo" onClick={onClose}>
+                          <div className="portal-md" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 540 }}>
+                            <h2>Record giving &amp; tithe</h2>
+
+                            {/* Tab Toggle */}
+                            <div className="portal-tabs-toggle" style={{ marginBottom: 16 }}>
+                              <button
+                                type="button"
+                                className={`portal-tab-btn ${tab === "manual" ? "active" : ""}`}
+                                onClick={() => setTab("manual")}
+                              >
+                                Manual Entry
+                              </button>
+                              <button
+                                type="button"
+                                className={`portal-tab-btn ${tab === "upload" ? "active" : ""}`}
+                                onClick={() => setTab("upload")}
+                              >
+                                Upload Slip / Receipt
+                              </button>
+                            </div>
+
+                            {/* TAB 1: MANUAL ENTRY */}
+                            {tab === "manual" && (
+                              <form onSubmit={handleSubmit} noValidate>
+                                <div className="portal-fi">
+                                  <label>Member Donor</label>
+                                  <select
+                                    value={memberId}
+                                    onChange={(e) => setMemberId(Number(e.target.value))}
+                                  >
+                                    {members.map((m: any) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.n} ({m.d})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="portal-fi">
+                                  <label>Category</label>
+                                  <select value={type} onChange={(e) => setType(e.target.value)}>
+                                    {GIVING_TYPES.map((t) => (
+                                      <option key={t} value={t}>
+                                        {t}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                  <label>Amount (₦)</label>
+                                  <input
+                                    type="number"
+                                    placeholder="15000"
+                                    value={amount}
+                                    onChange={(e) => {
+                                      setAmount(e.target.value);
+                                      setError("");
+                                    }}
+                                  />
+                                  <div className="er">{error}</div>
+                                </div>
+
+                                {/* Receipt Attachment Section */}
+                                <div className="portal-fi">
+                                  <label>Attach Payment Proof / Bank Slip (Optional)</label>
+                                  <input
+                                    ref={manualFileInputRef}
+                                    type="file"
+                                    accept="image/*,.pdf"
+                                    style={{ display: "none" }}
+                                    onChange={handleFileChange}
+                                  />
+                                  {receiptName ? (
+                                    <div className="portal-receipt-thumb">
+                                      {receiptPreview ? (
+                                        <img src={receiptPreview} alt="Receipt preview" className="portal-receipt-thumb-img" />
+                                      ) : (
+                                        <div style={{ width: 52, height: 52, borderRadius: 6, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                          <SvgIcon name="file" />
+                                        </div>
+                                      )}
+                                      <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                          {receiptName}
+                                        </div>
+                                        <small style={{ color: "var(--mu)" }}>
+                                          {receiptFile ? formatFileSize(receiptFile.size) : "Attached"}
+                                        </small>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReceiptFile(null);
+                                          setReceiptPreview("");
+                                          setReceiptName("");
+                                        }}
+                                        className="portal-srch-clear"
+                                        style={{ position: "static", transform: "none" }}
+                                        title="Remove attachment"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="portal-receipt-btn"
+                                      onClick={() => manualFileInputRef.current?.click()}
+                                      style={{ width: "100%", justifyContent: "center", padding: "10px" }}
+                                    >
+                                      <SvgIcon name="upload" />
+                                      <span>Attach Bank Slip / Transfer Screenshot</span>
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="portal-mf">
+                                  <button type="button" onClick={onClose} className="portal-btn">
+                                    Cancel
+                                  </button>
+                                  <button type="submit" className="portal-btn p">
+                                    Record giving
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+
+                            {/* TAB 2: UPLOAD RECEIPT / SLIP FIRST */}
+                            {tab === "upload" && (
+                              <div>
+                                <input
+                                  ref={fileInputRef}
+                                  type="file"
+                                  accept="image/*,.pdf"
+                                  style={{ display: "none" }}
+                                  onChange={handleFileChange}
+                                />
+
+                                {!receiptName ? (
+                                  <div
+                                    className="portal-dropzone"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    onDragOver={(e) => e.preventDefault()}
+                                    onDrop={handleDrop}
+                                  >
+                                    <div className="portal-dropzone-icon">
+                                      <SvgIcon name="upload" />
+                                    </div>
+                                    <h4>Upload Bank Transfer Slip or Cheque</h4>
+                                    <p>Click or drag a screenshot of bank transfer, POS slip or cheque</p>
+                                    <div className="portal-file-badge">
+                                      <SvgIcon name="image" />
+                                      <span>JPG, PNG</span>
+                                      <span className="portal-dot-sep">·</span>
+                                      <SvgIcon name="file" />
+                                      <span>PDF Receipt</span>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    {/* Uploaded File Info Card */}
+                                    <div className="portal-receipt-thumb" style={{ marginBottom: 16 }}>
+                                      {receiptPreview ? (
+                                        <img src={receiptPreview} alt="Receipt preview" className="portal-receipt-thumb-img" />
+                                      ) : (
+                                        <div style={{ width: 52, height: 52, borderRadius: 6, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                          <SvgIcon name="file" />
+                                        </div>
+                                      )}
+                                      <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                          {receiptName}
+                                        </div>
+                                        <small style={{ color: "var(--mu)" }}>
+                                          {receiptFile ? formatFileSize(receiptFile.size) : "Ready"} · Verified payment proof
+                                        </small>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReceiptFile(null);
+                                          setReceiptPreview("");
+                                          setReceiptName("");
+                                        }}
+                                        className="portal-srch-clear"
+                                        style={{ position: "static", transform: "none" }}
+                                        title="Change file"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+
+                                    <form onSubmit={handleSubmit} noValidate>
+                                      <div className="portal-fi">
+                                        <label>Member Donor</label>
+                                        <select
+                                          value={memberId}
+                                          onChange={(e) => setMemberId(Number(e.target.value))}
+                                        >
+                                          {members.map((m: any) => (
+                                            <option key={m.id} value={m.id}>
+                                              {m.n} ({m.d})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div className="portal-fi">
+                                        <label>Category</label>
+                                        <select value={type} onChange={(e) => setType(e.target.value)}>
+                                          {GIVING_TYPES.map((t) => (
+                                            <option key={t} value={t}>
+                                              {t}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                        <label>Amount on Slip (₦)</label>
+                                        <input
+                                          type="number"
+                                          placeholder="e.g. 50000"
+                                          value={amount}
+                                          onChange={(e) => {
+                                            setAmount(e.target.value);
+                                            setError("");
+                                          }}
+                                          autoFocus
+                                        />
+                                        <div className="er">{error}</div>
+                                      </div>
+
+                                      <div className="portal-mf">
+                                        <button type="button" onClick={onClose} className="portal-btn">
+                                          Cancel
+                                        </button>
+                                        <button type="submit" className="portal-btn p">
+                                          Record giving from slip
+                                        </button>
+                                      </div>
+                                    </form>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        );
+}
+
+                        /* =====================================================================
+                           MODAL 4: ADD EXPENSE (WITH INVOICE / RECEIPT UPLOAD)
+                           ===================================================================== */
+                        function AddExpenseModal({onClose, onSave}: any) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+                          const [desc, setDesc] = useState("");
+                          const [category, setCategory] = useState("Equipment");
+                          const [amount, setAmount] = useState("");
+                          const [error, setError] = useState("");
+
+                          // Invoice / receipt file attachment
+                          const [receiptFile, setReceiptFile] = useState<File | null>(null);
+                          const [receiptPreview, setReceiptPreview] = useState<string>("");
+                            const [receiptName, setReceiptName] = useState<string>("");
+
+  const processFile = (file: File) => {
+                                setReceiptFile(file);
+                              setReceiptName(file.name);
+                              if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = (loadEv) => {
+                                setReceiptPreview(loadEv.target?.result as string);
+      };
+                              reader.readAsDataURL(file);
+    } else {
+                                setReceiptPreview("");
+    }
+  };
+
+                              const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+                                if (file) {
+                                  processFile(file);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+                                  e.preventDefault();
+                                const a = Number(amount);
+                                if (!desc.trim()) {
+                                  setError("Please describe the expense item.");
+                                return;
     }
     if (!(a > 0)) {
-      setError("Please enter a valid amount.");
-      return;
+                                  setError("Please enter a valid amount.");
+                                return;
     }
-    onSave({
-      t: desc.trim(),
-      c: category,
-      a,
-      receiptImage: receiptPreview || undefined,
-      receiptName: receiptName || undefined,
-      ref: `EXP-${Math.floor(100000 + Math.random() * 900000)}`,
+                                onSave({
+                                  t: desc.trim(),
+                                c: category,
+                                a,
+                                receiptImage: receiptPreview || undefined,
+                                receiptName: receiptName || undefined,
+                                ref: `EXP-${Math.floor(100000 + Math.random() * 900000)}`,
     });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-        style={{ maxWidth: 540 }}
-      >
-        <h2>Record ministry expense</h2>
+                                return (
+                                <div className="portal-mo" onClick={onClose}>
+                                  <form
+                                    className="portal-md"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onSubmit={handleSubmit}
+                                    noValidate
+                                    style={{ maxWidth: 540 }}
+                                  >
+                                    <h2>Record ministry expense</h2>
 
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Description</label>
-          <input
-            placeholder="e.g. Generator diesel fuel"
-            value={desc}
-            onChange={(e) => {
-              setDesc(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="er">{error}</div>
-        </div>
+                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                      <label>Description</label>
+                                      <input
+                                        placeholder="e.g. Generator diesel fuel"
+                                        value={desc}
+                                        onChange={(e) => {
+                                          setDesc(e.target.value);
+                                          setError("");
+                                        }}
+                                      />
+                                      <div className="er">{error}</div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Category</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {EXPENSE_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Category</label>
+                                      <select
+                                        value={category}
+                                        onChange={(e) => setCategory(e.target.value)}
+                                      >
+                                        {EXPENSE_CATEGORIES.map((c) => (
+                                          <option key={c} value={c}>
+                                            {c}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Amount (₦)</label>
-          <input
-            type="number"
-            placeholder="25000"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Amount (₦)</label>
+                                      <input
+                                        type="number"
+                                        placeholder="25000"
+                                        value={amount}
+                                        onChange={(e) => setAmount(e.target.value)}
+                                      />
+                                    </div>
 
-        {/* Invoice / Bill Attachment */}
-        <div className="portal-fi">
-          <label>Attach Invoice / POS Slip / Bill (Optional)</label>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*,.pdf"
-            style={{ display: "none" }}
-            onChange={handleFileChange}
-          />
-          {receiptName ? (
-            <div className="portal-receipt-thumb">
-              {receiptPreview ? (
-                <img src={receiptPreview} alt="Invoice preview" className="portal-receipt-thumb-img" />
-              ) : (
-                <div style={{ width: 52, height: 52, borderRadius: 6, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <SvgIcon name="file" />
-                </div>
-              )}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {receiptName}
-                </div>
-                <small style={{ color: "var(--mu)" }}>
-                  {receiptFile ? formatFileSize(receiptFile.size) : "Attached"} · Disbursement record
-                </small>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setReceiptFile(null);
-                  setReceiptPreview("");
-                  setReceiptName("");
-                }}
-                className="portal-srch-clear"
-                style={{ position: "static", transform: "none" }}
-                title="Remove invoice"
-              >
-                ✕
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="portal-receipt-btn"
-              onClick={() => fileInputRef.current?.click()}
-              style={{ width: "100%", justifyContent: "center", padding: "10px" }}
-            >
-              <SvgIcon name="upload" />
-              <span>Attach Receipt or Invoice Document</span>
-            </button>
-          )}
-        </div>
+                                    {/* Invoice / Bill Attachment */}
+                                    <div className="portal-fi">
+                                      <label>Attach Invoice / POS Slip / Bill (Optional)</label>
+                                      <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        accept="image/*,.pdf"
+                                        style={{ display: "none" }}
+                                        onChange={handleFileChange}
+                                      />
+                                      {receiptName ? (
+                                        <div className="portal-receipt-thumb">
+                                          {receiptPreview ? (
+                                            <img src={receiptPreview} alt="Invoice preview" className="portal-receipt-thumb-img" />
+                                          ) : (
+                                            <div style={{ width: 52, height: 52, borderRadius: 6, background: "var(--rd6)", color: "var(--rd)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                                              <SvgIcon name="file" />
+                                            </div>
+                                          )}
+                                          <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                              {receiptName}
+                                            </div>
+                                            <small style={{ color: "var(--mu)" }}>
+                                              {receiptFile ? formatFileSize(receiptFile.size) : "Attached"} · Disbursement record
+                                            </small>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setReceiptFile(null);
+                                              setReceiptPreview("");
+                                              setReceiptName("");
+                                            }}
+                                            className="portal-srch-clear"
+                                            style={{ position: "static", transform: "none" }}
+                                            title="Remove invoice"
+                                          >
+                                            ✕
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          className="portal-receipt-btn"
+                                          onClick={() => fileInputRef.current?.click()}
+                                          style={{ width: "100%", justifyContent: "center", padding: "10px" }}
+                                        >
+                                          <SvgIcon name="upload" />
+                                          <span>Attach Receipt or Invoice Document</span>
+                                        </button>
+                                      )}
+                                    </div>
 
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Add expense
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+                                    <div className="portal-mf">
+                                      <button type="button" onClick={onClose} className="portal-btn">
+                                        Cancel
+                                      </button>
+                                      <button type="submit" className="portal-btn p">
+                                        Add expense
+                                      </button>
+                                    </div>
+                                  </form>
+                                </div>
+                                );
 }
 
-/* =====================================================================
-   MODAL 5: CREATE EVENT
-   ===================================================================== */
-function CreateEventModal({ onClose, onSave }: any) {
+                                /* =====================================================================
+                                   MODAL 5: CREATE EVENT
+                                   ===================================================================== */
+                                function CreateEventModal({onClose, onSave}: any) {
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("Worship Service");
-  const [dateStr, setDateStr] = useState("");
-  const [timeStr, setTimeStr] = useState("09:00 AM");
-  const [venue, setVenue] = useState("Main Sanctuary & Auditorium");
-  const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
-  const [theme, setTheme] = useState("");
-  const [capacity, setCapacity] = useState("350");
-  const [error, setError] = useState("");
+                                const [category, setCategory] = useState("Worship Service");
+                                const [dateStr, setDateStr] = useState("");
+                                const [timeStr, setTimeStr] = useState("09:00 AM");
+                                const [venue, setVenue] = useState("Main Sanctuary & Auditorium");
+                                const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
+                                const [theme, setTheme] = useState("");
+                                const [capacity, setCapacity] = useState("350");
+                                const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      setError("Please give the event a title.");
-      return;
+                                  e.preventDefault();
+                                if (!title.trim()) {
+                                  setError("Please give the event a title.");
+                                return;
     }
-    const d = dateStr ? new Date(dateStr + "T12:00:00") : new Date();
-    onSave({
-      id: Date.now(),
-      t: title.trim(),
-      category,
-      d: ("0" + d.getDate()).slice(-2),
-      mo: d.toLocaleString("en", { month: "short" }).toUpperCase(),
-      yr: String(d.getFullYear()),
-      fullDate: d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric" }),
-      tm: timeStr || "TBA",
-      venue: venue.trim() || "Main Sanctuary",
-      preacher: preacher.trim() || "Church Leadership",
-      theme: theme.trim(),
-      status: "Upcoming",
-      r: 0,
-      capacity: Number(capacity) || 300,
-      attendees: [],
+                                const d = dateStr ? new Date(dateStr + "T12:00:00") : new Date();
+                                onSave({
+                                  id: Date.now(),
+                                t: title.trim(),
+                                category,
+                                d: ("0" + d.getDate()).slice(-2),
+                                mo: d.toLocaleString("en", {month: "short" }).toUpperCase(),
+                                yr: String(d.getFullYear()),
+                                fullDate: d.toLocaleDateString("en-US", {weekday: "long", month: "short", day: "numeric", year: "numeric" }),
+                                tm: timeStr || "TBA",
+                                venue: venue.trim() || "Main Sanctuary",
+                                preacher: preacher.trim() || "Church Leadership",
+                                theme: theme.trim(),
+                                status: "Upcoming",
+                                r: 0,
+                                capacity: Number(capacity) || 300,
+                                attendees: [],
     });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-        style={{ maxWidth: 540 }}
-      >
-        <h2>Create church event</h2>
+                                return (
+                                <div className="portal-mo" onClick={onClose}>
+                                  <form
+                                    className="portal-md"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onSubmit={handleSubmit}
+                                    noValidate
+                                    style={{ maxWidth: 540 }}
+                                  >
+                                    <h2>Create church event</h2>
 
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Event Title</label>
-          <input
-            placeholder="e.g. Annual Thanksgiving & Anointing Celebration"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="er">{error}</div>
-        </div>
+                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                      <label>Event Title</label>
+                                      <input
+                                        placeholder="e.g. Annual Thanksgiving & Anointing Celebration"
+                                        value={title}
+                                        onChange={(e) => {
+                                          setTitle(e.target.value);
+                                          setError("");
+                                        }}
+                                      />
+                                      <div className="er">{error}</div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Event Category</label>
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="Worship Service">Worship Service</option>
-            <option value="Bible Study">Bible Study &amp; Digging Deep</option>
-            <option value="Youth & Singles">Youth &amp; Singles Fellowship</option>
-            <option value="Prayer & Vigil">Prayer &amp; All-Night Vigil</option>
-            <option value="Outreach & Community">Community Outreach &amp; Missions</option>
-            <option value="Special Program">Special Program &amp; Conference</option>
-          </select>
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Event Category</label>
+                                      <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                                        <option value="Worship Service">Worship Service</option>
+                                        <option value="Bible Study">Bible Study &amp; Digging Deep</option>
+                                        <option value="Youth & Singles">Youth &amp; Singles Fellowship</option>
+                                        <option value="Prayer & Vigil">Prayer &amp; All-Night Vigil</option>
+                                        <option value="Outreach & Community">Community Outreach &amp; Missions</option>
+                                        <option value="Special Program">Special Program &amp; Conference</option>
+                                      </select>
+                                    </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="portal-fi">
-            <label>Event Date</label>
-            <input
-              type="date"
-              value={dateStr}
-              onChange={(e) => setDateStr(e.target.value)}
-            />
-          </div>
+                                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                                      <div className="portal-fi">
+                                        <label>Event Date</label>
+                                        <input
+                                          type="date"
+                                          value={dateStr}
+                                          onChange={(e) => setDateStr(e.target.value)}
+                                        />
+                                      </div>
 
-          <div className="portal-fi">
-            <label>Start Time</label>
-            <input
-              placeholder="09:00 AM"
-              value={timeStr}
-              onChange={(e) => setTimeStr(e.target.value)}
-            />
-          </div>
-        </div>
+                                      <div className="portal-fi">
+                                        <label>Start Time</label>
+                                        <input
+                                          placeholder="09:00 AM"
+                                          value={timeStr}
+                                          onChange={(e) => setTimeStr(e.target.value)}
+                                        />
+                                      </div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Venue / Location</label>
-          <input
-            placeholder="e.g. Main Sanctuary & Auditorium"
-            value={venue}
-            onChange={(e) => setVenue(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Venue / Location</label>
+                                      <input
+                                        placeholder="e.g. Main Sanctuary & Auditorium"
+                                        value={venue}
+                                        onChange={(e) => setVenue(e.target.value)}
+                                      />
+                                    </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
-          <div className="portal-fi">
-            <label>Preacher / Minister</label>
-            <input
-              placeholder="e.g. Pastor Tosin Adewale"
-              value={preacher}
-              onChange={(e) => setPreacher(e.target.value)}
-            />
-          </div>
+                                    <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
+                                      <div className="portal-fi">
+                                        <label>Preacher / Minister</label>
+                                        <input
+                                          placeholder="e.g. Pastor Tosin Adewale"
+                                          value={preacher}
+                                          onChange={(e) => setPreacher(e.target.value)}
+                                        />
+                                      </div>
 
-          <div className="portal-fi">
-            <label>Target Capacity</label>
-            <input
-              type="number"
-              placeholder="350"
-              value={capacity}
-              onChange={(e) => setCapacity(e.target.value)}
-            />
-          </div>
-        </div>
+                                      <div className="portal-fi">
+                                        <label>Target Capacity</label>
+                                        <input
+                                          type="number"
+                                          placeholder="350"
+                                          value={capacity}
+                                          onChange={(e) => setCapacity(e.target.value)}
+                                        />
+                                      </div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Theme / Scripture / Description (Optional)</label>
-          <input
-            placeholder="e.g. Entering His Gates with Praise & Power"
-            value={theme}
-            onChange={(e) => setTheme(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Theme / Scripture / Description (Optional)</label>
+                                      <input
+                                        placeholder="e.g. Entering His Gates with Praise & Power"
+                                        value={theme}
+                                        onChange={(e) => setTheme(e.target.value)}
+                                      />
+                                    </div>
 
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Create event
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+                                    <div className="portal-mf">
+                                      <button type="button" onClick={onClose} className="portal-btn">
+                                        Cancel
+                                      </button>
+                                      <button type="submit" className="portal-btn p">
+                                        Create event
+                                      </button>
+                                    </div>
+                                  </form>
+                                </div>
+                                );
 }
 
-/* =====================================================================
-   MODAL 6: NEW ATTENDANCE SESSION WITH SERVICE CATEGORY
-   ===================================================================== */
-function NewSessionModal({ onClose, onSave }: any) {
+                                /* =====================================================================
+                                   MODAL 6: NEW ATTENDANCE SESSION WITH SERVICE CATEGORY
+                                   ===================================================================== */
+                                function NewSessionModal({onClose, onSave}: any) {
   const [category, setCategory] = useState("Sunday Celebration Service");
-  const [name, setName] = useState("Sunday Celebration Service");
-  const [dateStr, setDateStr] = useState(new Date().toISOString().split("T")[0]);
-  const [timeStr, setTimeStr] = useState("09:00 AM");
-  const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
-  const [notes, setNotes] = useState("");
-  const [error, setError] = useState("");
+                                const [name, setName] = useState("Sunday Celebration Service");
+                                const [dateStr, setDateStr] = useState(new Date().toISOString().split("T")[0]);
+                                const [timeStr, setTimeStr] = useState("09:00 AM");
+                                const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
+                                const [notes, setNotes] = useState("");
+                                const [error, setError] = useState("");
 
   const handleCategoryChange = (cat: string) => {
-    setCategory(cat);
-    setName(cat);
-    if (cat.includes("Midweek") || cat.includes("Clinic")) {
-      setTimeStr("05:30 PM");
+                                  setCategory(cat);
+                                setName(cat);
+                                if (cat.includes("Midweek") || cat.includes("Clinic")) {
+                                  setTimeStr("05:30 PM");
     } else if (cat.includes("Youth")) {
-      setTimeStr("04:00 PM");
+                                  setTimeStr("04:00 PM");
     } else if (cat.includes("Vigil") || cat.includes("Night")) {
-      setTimeStr("10:00 PM");
+                                  setTimeStr("10:00 PM");
     } else if (cat.includes("Workers")) {
-      setTimeStr("07:30 AM");
+                                  setTimeStr("07:30 AM");
     } else {
-      setTimeStr("09:00 AM");
+                                  setTimeStr("09:00 AM");
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Please provide a name or title for this attendance session.");
-      return;
+                                  e.preventDefault();
+                                if (!name.trim()) {
+                                  setError("Please provide a name or title for this attendance session.");
+                                return;
     }
-    const d = dateStr
-      ? new Date(dateStr + "T12:00:00").toLocaleString("en", {
-        month: "short",
-        day: "numeric",
+                                const d = dateStr
+                                ? new Date(dateStr + "T12:00:00").toLocaleString("en", {
+                                  month: "short",
+                                day: "numeric",
       })
-      : "Today";
+                                : "Today";
 
-    onSave({
-      category,
-      n: name.trim(),
-      d,
-      time: timeStr,
-      preacher: preacher.trim() || "Pastor in charge",
-      notes: notes.trim(),
+                                onSave({
+                                  category,
+                                  n: name.trim(),
+                                d,
+                                time: timeStr,
+                                preacher: preacher.trim() || "Pastor in charge",
+                                notes: notes.trim(),
     });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-        style={{ maxWidth: 520 }}
-      >
-        <h2>Create Service Attendance Session</h2>
-        <p style={{ margin: "-8px 0 16px", color: "var(--mu)", fontSize: 13 }}>
-          Organize attendance by service category with manual roster, QR kiosk, and visitor tracking.
-        </p>
+                                return (
+                                <div className="portal-mo" onClick={onClose}>
+                                  <form
+                                    className="portal-md"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onSubmit={handleSubmit}
+                                    noValidate
+                                    style={{ maxWidth: 520 }}
+                                  >
+                                    <h2>Create Service Attendance Session</h2>
+                                    <p style={{ margin: "-8px 0 16px", color: "var(--mu)", fontSize: 13 }}>
+                                      Organize attendance by service category with manual roster, QR kiosk, and visitor tracking.
+                                    </p>
 
-        <div className="portal-fi">
-          <label>Service Category *</label>
-          <select
-            value={category}
-            onChange={(e) => handleCategoryChange(e.target.value)}
-          >
-            <option value="Sunday Celebration Service">Sunday Celebration Service</option>
-            <option value="Midweek Bible Study">Midweek Bible Study (Digging Deep)</option>
-            <option value="Faith Clinic & Prayer">Faith Clinic &amp; Prayer Meeting</option>
-            <option value="Youth Fellowship">Youth &amp; Young Adults Fellowship</option>
-            <option value="Workers & Leaders Meeting">Workers &amp; Leaders Meeting</option>
-            <option value="Special Program & Vigil">Special Program / Night Vigil</option>
-          </select>
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Service Category *</label>
+                                      <select
+                                        value={category}
+                                        onChange={(e) => handleCategoryChange(e.target.value)}
+                                      >
+                                        <option value="Sunday Celebration Service">Sunday Celebration Service</option>
+                                        <option value="Midweek Bible Study">Midweek Bible Study (Digging Deep)</option>
+                                        <option value="Faith Clinic & Prayer">Faith Clinic &amp; Prayer Meeting</option>
+                                        <option value="Youth Fellowship">Youth &amp; Young Adults Fellowship</option>
+                                        <option value="Workers & Leaders Meeting">Workers &amp; Leaders Meeting</option>
+                                        <option value="Special Program & Vigil">Special Program / Night Vigil</option>
+                                      </select>
+                                    </div>
 
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Session Title / Service Name *</label>
-          <input
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError("");
-            }}
-            placeholder="e.g. Sunday Celebration Service (1st Service)"
-          />
-          <div className="er">{error}</div>
-        </div>
+                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                      <label>Session Title / Service Name *</label>
+                                      <input
+                                        value={name}
+                                        onChange={(e) => {
+                                          setName(e.target.value);
+                                          setError("");
+                                        }}
+                                        placeholder="e.g. Sunday Celebration Service (1st Service)"
+                                      />
+                                      <div className="er">{error}</div>
+                                    </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="portal-fi">
-            <label>Service Date *</label>
-            <input
-              type="date"
-              value={dateStr}
-              onChange={(e) => setDateStr(e.target.value)}
-            />
-          </div>
-          <div className="portal-fi">
-            <label>Service Time</label>
-            <input
-              type="text"
-              value={timeStr}
-              onChange={(e) => setTimeStr(e.target.value)}
-              placeholder="e.g. 09:00 AM"
-            />
-          </div>
-        </div>
+                                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                                      <div className="portal-fi">
+                                        <label>Service Date *</label>
+                                        <input
+                                          type="date"
+                                          value={dateStr}
+                                          onChange={(e) => setDateStr(e.target.value)}
+                                        />
+                                      </div>
+                                      <div className="portal-fi">
+                                        <label>Service Time</label>
+                                        <input
+                                          type="text"
+                                          value={timeStr}
+                                          onChange={(e) => setTimeStr(e.target.value)}
+                                          placeholder="e.g. 09:00 AM"
+                                        />
+                                      </div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Minister / Preacher</label>
-          <input
-            type="text"
-            value={preacher}
-            onChange={(e) => setPreacher(e.target.value)}
-            placeholder="e.g. Pastor Tosin Adewale"
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Minister / Preacher</label>
+                                      <input
+                                        type="text"
+                                        value={preacher}
+                                        onChange={(e) => setPreacher(e.target.value)}
+                                        placeholder="e.g. Pastor Tosin Adewale"
+                                      />
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Sermon Theme / Service Notes (Optional)</label>
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="e.g. Supernatural Fruitfulness & Open Doors"
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Sermon Theme / Service Notes (Optional)</label>
+                                      <input
+                                        type="text"
+                                        value={notes}
+                                        onChange={(e) => setNotes(e.target.value)}
+                                        placeholder="e.g. Supernatural Fruitfulness & Open Doors"
+                                      />
+                                    </div>
 
-        <div
-          style={{
-            background: "rgba(109, 42, 60, 0.05)",
-            border: "1px dashed var(--bd)",
-            borderRadius: 12,
-            padding: "10px 14px",
-            fontSize: 12,
-            color: "var(--mu)",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
-          <div style={{ color: "var(--bl)", display: "grid", placeItems: "center" }}>
-            <SvgIcon name="zap" />
-          </div>
-          <span>
-            This session will be ready for <strong>Manual Attendance</strong>, <strong>Entrance QR Check-In</strong>, and <strong>Visitor Registration</strong> with real-time automatic reports.
-          </span>
-        </div>
+                                    <div
+                                      style={{
+                                        background: "rgba(109, 42, 60, 0.05)",
+                                        border: "1px dashed var(--bd)",
+                                        borderRadius: 12,
+                                        padding: "10px 14px",
+                                        fontSize: 12,
+                                        color: "var(--mu)",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 10,
+                                      }}
+                                    >
+                                      <div style={{ color: "var(--bl)", display: "grid", placeItems: "center" }}>
+                                        <SvgIcon name="zap" />
+                                      </div>
+                                      <span>
+                                        This session will be ready for <strong>Manual Attendance</strong>, <strong>Entrance QR Check-In</strong>, and <strong>Visitor Registration</strong> with real-time automatic reports.
+                                      </span>
+                                    </div>
 
-        <div className="portal-mf" style={{ marginTop: 16 }}>
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Create Attendance Session
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+                                    <div className="portal-mf" style={{ marginTop: 16 }}>
+                                      <button type="button" onClick={onClose} className="portal-btn">
+                                        Cancel
+                                      </button>
+                                      <button type="submit" className="portal-btn p">
+                                        Create Attendance Session
+                                      </button>
+                                    </div>
+                                  </form>
+                                </div>
+                                );
 }
 
-/* =====================================================================
-   MODAL 7: RECORD VISITOR
-   ===================================================================== */
-function RecordVisitorModal({ staff, onClose, onSave }: any) {
+                                /* =====================================================================
+                                   MODAL 7: RECORD VISITOR
+                                   ===================================================================== */
+                                function RecordVisitorModal({staff, onClose, onSave}: any) {
   const [name, setName] = useState("");
-  const [dateStr, setDateStr] = useState("");
-  const [worker, setWorker] = useState(staff[0]?.n || "Pastor Adewale");
-  const [notes, setNotes] = useState("");
-  const [error, setError] = useState("");
+                                const [dateStr, setDateStr] = useState("");
+                                const [worker, setWorker] = useState(staff[0]?.n || "Pastor Adewale");
+                                const [notes, setNotes] = useState("");
+                                const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError("Please enter the visitor's name.");
-      return;
+                                  e.preventDefault();
+                                if (!name.trim()) {
+                                  setError("Please enter the visitor's name.");
+                                return;
     }
-    const d = dateStr
-      ? new Date(dateStr + "T12:00:00").toLocaleString("en", {
-        month: "short",
-        day: "numeric",
+                                const d = dateStr
+                                ? new Date(dateStr + "T12:00:00").toLocaleString("en", {
+                                  month: "short",
+                                day: "numeric",
       })
-      : "Today";
-    onSave({ n: name.trim(), d, w: worker, s: "New", nt: notes.trim() });
+                                : "Today";
+                                onSave({n: name.trim(), d, w: worker, s: "New", nt: notes.trim() });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-      >
-        <h2>Record first-time guest</h2>
+                                return (
+                                <div className="portal-mo" onClick={onClose}>
+                                  <form
+                                    className="portal-md"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onSubmit={handleSubmit}
+                                    noValidate
+                                  >
+                                    <h2>Record first-time guest</h2>
 
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Visitor's Full Name</label>
-          <input
-            placeholder="e.g. Sister Bola Ade"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="er">{error}</div>
-        </div>
+                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                      <label>Visitor's Full Name</label>
+                                      <input
+                                        placeholder="e.g. Sister Bola Ade"
+                                        value={name}
+                                        onChange={(e) => {
+                                          setName(e.target.value);
+                                          setError("");
+                                        }}
+                                      />
+                                      <div className="er">{error}</div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Visit Date</label>
-          <input
-            type="date"
-            value={dateStr}
-            onChange={(e) => setDateStr(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Visit Date</label>
+                                      <input
+                                        type="date"
+                                        value={dateStr}
+                                        onChange={(e) => setDateStr(e.target.value)}
+                                      />
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Assigned Follow-Up Worker</label>
-          <select value={worker} onChange={(e) => setWorker(e.target.value)}>
-            {staff.map((s: any) => (
-              <option key={s.n} value={s.n}>
-                {s.n} ({s.r})
-              </option>
-            ))}
-          </select>
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Assigned Follow-Up Worker</label>
+                                      <select value={worker} onChange={(e) => setWorker(e.target.value)}>
+                                        {staff.map((s: any) => (
+                                          <option key={s.n} value={s.n}>
+                                            {s.n} ({s.r})
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Pastoral Notes (Optional)</label>
-          <textarea
-            placeholder="e.g. Relocated to town, interested in choir"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Pastoral Notes (Optional)</label>
+                                      <textarea
+                                        placeholder="e.g. Relocated to town, interested in choir"
+                                        value={notes}
+                                        onChange={(e) => setNotes(e.target.value)}
+                                      />
+                                    </div>
 
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Save visitor
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+                                    <div className="portal-mf">
+                                      <button type="button" onClick={onClose} className="portal-btn">
+                                        Cancel
+                                      </button>
+                                      <button type="submit" className="portal-btn p">
+                                        Save visitor
+                                      </button>
+                                    </div>
+                                  </form>
+                                </div>
+                                );
 }
 
-/* =====================================================================
-   MODAL 8: ADD SERMON
-   ===================================================================== */
-function AddSermonModal({ onClose, onSave }: any) {
+                                /* =====================================================================
+                                   MODAL 8: ADD SERMON
+                                   ===================================================================== */
+                                function AddSermonModal({onClose, onSave}: any) {
   const [title, setTitle] = useState("");
-  const [speaker, setSpeaker] = useState("Pastor Adewale");
-  const [link, setLink] = useState("");
-  const [visibility, setVisibility] = useState("Public");
-  const [error, setError] = useState("");
+                                const [speaker, setSpeaker] = useState("Pastor Adewale");
+                                const [link, setLink] = useState("");
+                                const [visibility, setVisibility] = useState("Public");
+                                const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      setError("Please enter the sermon title.");
-      return;
+                                  e.preventDefault();
+                                if (!title.trim()) {
+                                  setError("Please enter the sermon title.");
+                                return;
     }
-    onSave({
-      t: title.trim(),
-      sp: speaker.trim() || "Pastor",
-      d: "Today",
-      l: link.trim(),
-      v: visibility,
+                                onSave({
+                                  t: title.trim(),
+                                sp: speaker.trim() || "Pastor",
+                                d: "Today",
+                                l: link.trim(),
+                                v: visibility,
     });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-      >
-        <h2>Add message / sermon</h2>
+                                return (
+                                <div className="portal-mo" onClick={onClose}>
+                                  <form
+                                    className="portal-md"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onSubmit={handleSubmit}
+                                    noValidate
+                                  >
+                                    <h2>Add message / sermon</h2>
 
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Sermon Title</label>
-          <input
-            placeholder="e.g. Walking in Supernatural Grace"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="er">{error}</div>
-        </div>
+                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                      <label>Sermon Title</label>
+                                      <input
+                                        placeholder="e.g. Walking in Supernatural Grace"
+                                        value={title}
+                                        onChange={(e) => {
+                                          setTitle(e.target.value);
+                                          setError("");
+                                        }}
+                                      />
+                                      <div className="er">{error}</div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Preacher / Speaker</label>
-          <input
-            value={speaker}
-            onChange={(e) => setSpeaker(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Preacher / Speaker</label>
+                                      <input
+                                        value={speaker}
+                                        onChange={(e) => setSpeaker(e.target.value)}
+                                      />
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Recording Link (YouTube, Vimeo, Drive, Audio)</label>
-          <input
-            type="url"
-            placeholder="https://..."
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Recording Link (YouTube, Vimeo, Drive, Audio)</label>
+                                      <input
+                                        type="url"
+                                        placeholder="https://..."
+                                        value={link}
+                                        onChange={(e) => setLink(e.target.value)}
+                                      />
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Visibility</label>
-          <select
-            value={visibility}
-            onChange={(e) => setVisibility(e.target.value)}
-          >
-            <option>Public</option>
-            <option>Members</option>
-            <option>Hidden</option>
-          </select>
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Visibility</label>
+                                      <select
+                                        value={visibility}
+                                        onChange={(e) => setVisibility(e.target.value)}
+                                      >
+                                        <option>Public</option>
+                                        <option>Members</option>
+                                        <option>Hidden</option>
+                                      </select>
+                                    </div>
 
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Add sermon
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+                                    <div className="portal-mf">
+                                      <button type="button" onClick={onClose} className="portal-btn">
+                                        Cancel
+                                      </button>
+                                      <button type="submit" className="portal-btn p">
+                                        Add sermon
+                                      </button>
+                                    </div>
+                                  </form>
+                                </div>
+                                );
 }
 
-/* =====================================================================
-   MODAL 9: INVITE STAFF (WITH CUSTOM ROLE SUPPORT)
-   ===================================================================== */
-function InviteStaffModal({ onClose, onSave }: any) {
+                                /* =====================================================================
+                                   MODAL 9: INVITE STAFF (WITH CUSTOM ROLE SUPPORT)
+                                   ===================================================================== */
+                                function InviteStaffModal({onClose, onSave}: any) {
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("Department Leader");
-  const [customRole, setCustomRole] = useState("");
-  const [error, setError] = useState("");
+                                const [email, setEmail] = useState("");
+                                const [role, setRole] = useState("Department Leader");
+                                const [customRole, setCustomRole] = useState("");
+                                const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid staff email address.");
-      return;
+                                  e.preventDefault();
+                                if (!email.trim() || !email.includes("@")) {
+                                  setError("Please enter a valid staff email address.");
+                                return;
     }
-    const finalRole = role === "Custom Role" ? customRole.trim() : role;
-    if (role === "Custom Role" && !finalRole) {
-      setError("Please specify the custom ministry role title.");
-      return;
+                                const finalRole = role === "Custom Role" ? customRole.trim() : role;
+                                if (role === "Custom Role" && !finalRole) {
+                                  setError("Please specify the custom ministry role title.");
+                                return;
     }
-    const finalName = name.trim() || email.split("@")[0];
-    onSave({ n: finalName, e: email.trim(), r: finalRole });
+                                const finalName = name.trim() || email.split("@")[0];
+                                onSave({n: finalName, e: email.trim(), r: finalRole });
   };
 
-  return (
-    <div className="portal-mo" onClick={onClose}>
-      <form
-        className="portal-md"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-        noValidate
-        style={{ maxWidth: 480 }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: 18 }}>Invite Pastoral Staff or Leader</h2>
-          <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
-        </div>
+                                return (
+                                <div className="portal-mo" onClick={onClose}>
+                                  <form
+                                    className="portal-md"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onSubmit={handleSubmit}
+                                    noValidate
+                                    style={{ maxWidth: 480 }}
+                                  >
+                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                                      <h2 style={{ margin: 0, fontSize: 18 }}>Invite Pastoral Staff or Leader</h2>
+                                      <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Full Name / Title</label>
-          <input
-            placeholder="e.g. Pastor Tunde Bakare"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Full Name / Title</label>
+                                      <input
+                                        placeholder="e.g. Pastor Tunde Bakare"
+                                        value={name}
+                                        onChange={(e) => setName(e.target.value)}
+                                      />
+                                    </div>
 
-        <div className={`portal-fi ${error ? "bad" : ""}`}>
-          <label>Email Address</label>
-          <input
-            type="email"
-            placeholder="leader@yourchurch.org"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="er">{error}</div>
-        </div>
+                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
+                                      <label>Email Address</label>
+                                      <input
+                                        type="email"
+                                        placeholder="leader@yourchurch.org"
+                                        value={email}
+                                        onChange={(e) => {
+                                          setEmail(e.target.value);
+                                          setError("");
+                                        }}
+                                      />
+                                      <div className="er">{error}</div>
+                                    </div>
 
-        <div className="portal-fi">
-          <label>Ministry Role</label>
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
-            {STAFF_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {r === "Custom Role" ? "✦ Other / Custom Role (Type your own)..." : r}
-              </option>
-            ))}
-          </select>
-        </div>
+                                    <div className="portal-fi">
+                                      <label>Ministry Role</label>
+                                      <select value={role} onChange={(e) => setRole(e.target.value)}>
+                                        {STAFF_ROLES.map((r) => (
+                                          <option key={r} value={r}>
+                                            {r === "Custom Role" ? "✦ Other / Custom Role (Type your own)..." : r}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
 
-        {role === "Custom Role" && (
-          <div className="portal-fi">
-            <label>Specify Custom Role Title</label>
-            <input
-              placeholder="e.g. Evangelism Coordinator, Youth Deacon, Sanctuary Keeper"
-              value={customRole}
-              onChange={(e) => setCustomRole(e.target.value)}
-              autoFocus
-            />
-            <small style={{ color: "var(--mu)", fontSize: 11.5, marginTop: 4, display: "block" }}>
-              Type any departmental assignment or ministerial title.
-            </small>
-          </div>
-        )}
+                                    {role === "Custom Role" && (
+                                      <div className="portal-fi">
+                                        <label>Specify Custom Role Title</label>
+                                        <input
+                                          placeholder="e.g. Evangelism Coordinator, Youth Deacon, Sanctuary Keeper"
+                                          value={customRole}
+                                          onChange={(e) => setCustomRole(e.target.value)}
+                                          autoFocus
+                                        />
+                                        <small style={{ color: "var(--mu)", fontSize: 11.5, marginTop: 4, display: "block" }}>
+                                          Type any departmental assignment or ministerial title.
+                                        </small>
+                                      </div>
+                                    )}
 
-        <small style={{ color: "var(--mu)", display: "block", marginBottom: 14 }}>
-          Invited workers will receive access credentials for their assigned permissions.
-        </small>
+                                    <small style={{ color: "var(--mu)", display: "block", marginBottom: 14 }}>
+                                      Invited workers will receive access credentials for their assigned permissions.
+                                    </small>
 
-        <div className="portal-mf">
-          <button type="button" onClick={onClose} className="portal-btn">
-            Cancel
-          </button>
-          <button type="submit" className="portal-btn p">
-            Send invite
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+                                    <div className="portal-mf">
+                                      <button type="button" onClick={onClose} className="portal-btn">
+                                        Cancel
+                                      </button>
+                                      <button type="submit" className="portal-btn p">
+                                        Send invite
+                                      </button>
+                                    </div>
+                                  </form>
+                                </div>
+                                );
 }

@@ -2,7 +2,6 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import "../portal-dashboard.css";
 
@@ -623,9 +622,9 @@ function CheckInContent() {
               </svg>
             </div>
 
-            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Attendance Recorded</h2>
+            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Signed In &amp; Confirmed</h2>
             <p style={{ margin: "0 0 18px", color: "var(--mu)", fontSize: 14 }}>
-              Welcome to worship, <strong style={{ color: "var(--tx)" }}>{receipt.name}</strong>. Your attendance has been added to the church dashboard immediately.
+              Welcome to worship, <strong style={{ color: "var(--tx)" }}>{receipt.name}</strong>.
             </p>
 
             <div
@@ -635,45 +634,78 @@ function CheckInContent() {
                 borderRadius: 14,
                 padding: "14px 16px",
                 textAlign: "left",
-                fontSize: 13,
+                fontSize: 13.5,
                 display: "flex",
                 flexDirection: "column",
-                gap: 8,
+                gap: 10,
                 marginBottom: 20,
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                <span style={{ color: "var(--mu)" }}>Status</span>
-                <strong style={{ color: "var(--bl)" }}>{receipt.roleLabel}</strong>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ color: "var(--mu)" }}>Church</span>
+                <strong style={{ color: "var(--tx)", textAlign: "right" }}>{churchName}</strong>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                 <span style={{ color: "var(--mu)" }}>Service</span>
-                <strong>{receipt.service}</strong>
+                <strong style={{ color: "var(--tx)", textAlign: "right" }}>{receipt.service}</strong>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                <span style={{ color: "var(--mu)" }}>Date &amp; Time</span>
-                <strong>
-                  {receipt.date} &middot; {receipt.time}
-                </strong>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ color: "var(--mu)" }}>Date</span>
+                <strong style={{ color: "var(--tx)" }}>{receipt.date}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ color: "var(--mu)" }}>Attendance</span>
+                <span
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: 99,
+                    background: "#e6f4ea",
+                    color: "#137333",
+                    fontWeight: 700,
+                    fontSize: 12,
+                  }}
+                >
+                  Present
+                </span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <span style={{ color: "var(--mu)" }}>Time</span>
+                <strong style={{ color: "var(--bl)" }}>{receipt.time}</strong>
               </div>
             </div>
 
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "center" }}>
               <button
                 type="button"
                 className="portal-btn p"
-                style={{ flex: "1 1 180px", justifyContent: "center" }}
-                onClick={() => setReceipt(null)}
+                style={{ width: "100%", height: 46, justifyContent: "center", cursor: "default" }}
               >
-                Check In Another Person
+                <svg className="portal-i" viewBox="0 0 24 24" style={{ width: 18, height: 18 }}>
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <path d="M22 4 12 14.01l-3-3" />
+                </svg>
+                <span>You are all checked in</span>
               </button>
-              <Link
-                href="/portal#attendance"
-                className="portal-btn"
-                style={{ flex: "1 1 150px", justifyContent: "center" }}
+
+              <p style={{ margin: "2px 0 4px", fontSize: 13.5, color: "var(--tx)", fontWeight: 600 }}>
+                Thank you for worshipping with us today. God bless you!
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setReceipt(null)}
+                style={{
+                  border: 0,
+                  background: "none",
+                  color: "var(--bl)",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                }}
               >
-                Open Dashboard
-              </Link>
+                Check in another person
+              </button>
             </div>
           </div>
         ) : (

@@ -7443,5 +7443,205 @@
   }
 }
 
+/* =========================================================================
+   STAFF ROLE-SCOPED WORKSPACES & WHATSAPP INVITE MODAL
+   ========================================================================= */
+
+.portal-scoped-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(109, 42, 60, 0.08);
+  border: 1px solid rgba(109, 42, 60, 0.2);
+  color: var(--bl);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.portal-scoped-role-pill .portal-i {
+  width: 15px;
+  height: 15px;
+}
+
+.portal-preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 24px 12px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(184, 134, 45, 0.14);
+  border: 1px solid rgba(184, 134, 45, 0.35);
+  color: var(--tx);
+  font-size: 13px;
+}
+
+.portal-preview-banner-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.portal-preview-banner-info .portal-i {
+  width: 16px;
+  height: 16px;
+  color: #8f6315;
+  flex-shrink: 0;
+}
+
+.portal-role-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.portal-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(109, 42, 60, 0.08);
+  color: var(--bl);
+  border: 1px solid rgba(109, 42, 60, 0.16);
+}
+
+.portal-scope-chip.admin {
+  background: #e6f4ea;
+  color: #137333;
+  border-color: rgba(19, 115, 51, 0.22);
+}
+
+.portal-wa-btn {
+  background: #ecfdf5 !important;
+  color: #047857 !important;
+  border-color: rgba(4, 120, 87, 0.28) !important;
+}
+
+.portal-wa-btn:hover {
+  background: #d1fae5 !important;
+}
+
+.portal-wa-primary {
+  background: #128c7e !important;
+  border-color: #128c7e !important;
+  color: #ffffff !important;
+}
+
+.portal-wa-primary:hover {
+  background: #0e7266 !important;
+}
+
+.portal-invite-modal {
+  max-width: 560px !important;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.portal-invite-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.portal-invite-admin-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #e6f4ea;
+  border: 1px solid rgba(19, 115, 51, 0.2);
+  color: #137333;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.portal-invite-admin-note .portal-i {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.portal-scope-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.portal-scope-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--bd);
+  background: #ffffff;
+  color: var(--mu);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.portal-scope-toggle.on {
+  border-color: var(--bl);
+  background: rgba(109, 42, 60, 0.08);
+  color: var(--bl);
+  font-weight: 700;
+}
+
+.portal-scope-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(43, 32, 21, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.portal-scope-toggle.on .portal-scope-check {
+  background: var(--bl);
+  border-color: var(--bl);
+  color: #ffffff;
+}
+
+.portal-scope-toggle.on .portal-scope-check .portal-i {
+  width: 11px;
+  height: 11px;
+}
+
+@media (max-width: 640px) {
+  .portal-preview-banner {
+    margin: 0 12px 10px;
+    padding: 10px 12px;
+  }
+
+  .portal-scoped-role-pill {
+    display: none;
+  }
+
+  .portal-invite-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .portal-scope-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
 
 

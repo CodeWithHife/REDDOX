@@ -335,6 +335,13 @@ function SvgIcon({ name, className = "portal-i" }: { name: string; className?: s
           <rect x="6" y="14" width="12" height="8" />
         </svg>
       );
+    case "send":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13" />
+          <polygon points="22 2 15 22 11 13 2 9 22 2" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -373,6 +380,74 @@ const NAV_ITEMS = [
   { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "settings", label: "Settings", icon: "gear" },
 ];
+
+const ALL_VIEW_IDS = NAV_ITEMS.map((item) => item.id);
+const NON_ADMIN_VIEW_IDS = NAV_ITEMS.filter((item) => item.id !== "staff" && item.id !== "settings").map((item) => item.id);
+
+const ROLE_DEFAULT_VIEWS: Record<string, string[]> = {
+  Administrator: ALL_VIEW_IDS,
+  Admin: ALL_VIEW_IDS,
+  "Resident Pastor": ["dashboard", "members", "attendance", "events", "visitors", "sermons", "reports", "notifications"],
+  "Associate Pastor": ["dashboard", "members", "attendance", "events", "visitors", "sermons", "notifications"],
+  "Youth Pastor": ["members", "attendance", "events", "visitors", "notifications"],
+  Leader: ["members", "attendance", "events", "notifications"],
+  Treasurer: ["finances", "reports", "notifications"],
+  Usher: ["attendance", "visitors", "notifications"],
+  "Head Usher": ["attendance", "visitors", "reports", "notifications"],
+  "Choir Director": ["members", "attendance", "events", "notifications"],
+  "Media & Sound Director": ["sermons", "events", "notifications"],
+  "Sunday School Teacher": ["members", "attendance", "events", "notifications"],
+  "Welfare Coordinator": ["members", "visitors", "notifications"],
+};
+
+function isAdminRoleName(role: string) {
+  const r = (role || "").trim().toLowerCase();
+  return r === "administrator" || r === "admin" || r === "primary admin";
+}
+
+function getDefaultViewsForRole(role: string): string[] {
+  if (isAdminRoleName(role)) return [...ALL_VIEW_IDS];
+  if (ROLE_DEFAULT_VIEWS[role]) return [...ROLE_DEFAULT_VIEWS[role]];
+  const lower = (role || "").toLowerCase();
+  if (lower.includes("usher") || lower.includes("attend")) return ["attendance", "visitors", "notifications"];
+  if (lower.includes("treas") || lower.includes("finan") || lower.includes("account")) return ["finances", "reports", "notifications"];
+  if (lower.includes("media") || lower.includes("sound") || lower.includes("sermon")) return ["sermons", "events", "notifications"];
+  if (lower.includes("welfare") || lower.includes("visit") || lower.includes("guest")) return ["members", "visitors", "notifications"];
+  if (lower.includes("event") || lower.includes("protocol")) return ["events", "attendance", "notifications"];
+  return ["attendance", "events", "notifications"];
+}
+
+function getViewLabel(id: string) {
+  return NAV_ITEMS.find((n) => n.id === id)?.label || id;
+}
+
+function buildStaffInviteUrl(baseOrigin: string, payload: { name: string; email?: string; role: string; churchName: string; allowedViews: string[] }) {
+  const cleanBase = (baseOrigin || "").replace(/\/+$/, "");
+  const params = new URLSearchParams();
+  params.set("invite", "1");
+  params.set("name", payload.name);
+  params.set("role", payload.role);
+  params.set("church", payload.churchName);
+  if (payload.email) params.set("email", payload.email);
+  if (!isAdminRoleName(payload.role)) {
+    params.set("modules", payload.allowedViews.join(","));
+  }
+  return `${cleanBase}/portal?${params.toString()}`;
+}
+
+function buildWhatsAppInviteUrl(phone: string | undefined, message: string) {
+  const encoded = encodeURIComponent(message);
+  let digits = (phone || "").replace(/[^\d+]/g, "");
+  if (digits.startsWith("+")) digits = digits.slice(1);
+  // Convert local Nigerian 080... number cleanly to 234...
+  if (digits.startsWith("0") && digits.length === 11) {
+    digits = "234" + digits.slice(1);
+  }
+  if (digits.length >= 8) {
+    return `https://wa.me/${digits}?text=${encoded}`;
+  }
+  return `https://api.whatsapp.com/send?text=${encoded}`;
+}
 
 function formatNaira(n: number) {
   return "₦" + Math.round(n).toLocaleString("en-NG");
@@ -431,6 +506,15 @@ export default function ReddoxPortalDashboard() {
   const [notifPrefs, setNotifPrefs] = useState({ fu: true, ev: true, vi: false });
   const [activity, setActivity] = useState<any[]>([]);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
+  const [portalBaseUrl, setPortalBaseUrl] = useState<string>("");
+  const [scopedSession, setScopedSession] = useState<{
+    name: string;
+    role: string;
+    email?: string;
+    churchName?: string;
+    allowedViews: string[];
+    isPreview?: boolean;
+  } | null>(null);
 
   // Hydrate data from localStorage on mount
   useEffect(() => {
@@ -783,10 +867,78 @@ export default function ReddoxPortalDashboard() {
         }
       }
 
-      // Check query params for instant actions
+      // Resolve shareable non-localhost base URL for WhatsApp staff invite links
+      const savedPublicBase = localStorage.getItem("reddox_public_base_url");
+      const envUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "";
+      if (savedPublicBase) {
+        setPortalBaseUrl(savedPublicBase.replace(/\/+$/, ""));
+      } else if (envUrl && !/localhost|127\.0\.0\.1/i.test(envUrl)) {
+        setPortalBaseUrl(envUrl.replace(/\/+$/, ""));
+      } else if (
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+      ) {
+        setPortalBaseUrl(window.location.origin);
+      } else {
+        setPortalBaseUrl(window.location.origin);
+        fetch("/api/network-info")
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            const resolved = data?.publicUrl || data?.lanUrl || "";
+            if (resolved) setPortalBaseUrl(String(resolved).replace(/\/+$/, ""));
+          })
+          .catch(() => { });
+      }
+
+      // Check query params for instant actions or scoped staff invite links
       const urlParams = new URLSearchParams(window.location.search);
       const shouldAddMember = urlParams.get("addMember");
       const toastParam = urlParams.get("toast");
+      const isInvite = urlParams.get("invite") === "1";
+
+      if (isInvite) {
+        const invRole = urlParams.get("role") || "Usher";
+        const invName = urlParams.get("name") || "Team Member";
+        const invEmail = urlParams.get("email") || "";
+        const invChurch = urlParams.get("church") || "";
+        const rawMods = urlParams.get("modules") || "";
+        const parsedMods = rawMods
+          ? rawMods.split(",").map((m) => m.trim()).filter((m) => ALL_VIEW_IDS.includes(m))
+          : [];
+        const allowed = isAdminRoleName(invRole)
+          ? [...ALL_VIEW_IDS]
+          : parsedMods.length > 0
+            ? parsedMods
+            : getDefaultViewsForRole(invRole);
+        const sessionObj = {
+          name: invName,
+          role: invRole,
+          email: invEmail,
+          churchName: invChurch,
+          allowedViews: allowed,
+          isPreview: false,
+        };
+        setScopedSession(sessionObj);
+        localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
+        if (invChurch) {
+          setChurches((prev) => [{ n: invChurch, r: isAdminRoleName(invRole) ? "Admin" : invRole }, ...prev.slice(1)]);
+        }
+        setActiveView(allowed[0] || "attendance");
+        showToast(`Welcome ${invName} — signed into ${invRole} workspace.`);
+      } else {
+        const savedScoped = localStorage.getItem("reddox_scoped_staff_session");
+        if (savedScoped) {
+          try {
+            const parsedScoped = JSON.parse(savedScoped);
+            if (parsedScoped?.role && Array.isArray(parsedScoped.allowedViews)) {
+              setScopedSession(parsedScoped);
+              if (parsedScoped.allowedViews.length > 0) {
+                setActiveView(parsedScoped.allowedViews[0]);
+              }
+            }
+          } catch { }
+        }
+      }
 
       if (shouldAddMember === "true") {
         setActiveView("members");
@@ -812,6 +964,33 @@ export default function ReddoxPortalDashboard() {
     return () => window.removeEventListener("hashchange", handleHash);
   }, []);
 
+  const currentChurch = churches[churchIndex];
+  const effectiveRoleLabel = scopedSession
+    ? scopedSession.role
+    : currentChurch.r === "Admin"
+      ? "Administrator"
+      : currentChurch.r;
+  const isAdminAccess = scopedSession
+    ? isAdminRoleName(scopedSession.role)
+    : currentChurch.r === "Admin";
+  const allowedViews = useMemo(() => {
+    if (isAdminAccess) return ALL_VIEW_IDS;
+    if (scopedSession?.allowedViews?.length) return scopedSession.allowedViews;
+    return getDefaultViewsForRole(currentChurch.r);
+  }, [isAdminAccess, scopedSession, currentChurch.r]);
+
+  const visibleNavItems = useMemo(
+    () => NAV_ITEMS.filter((item) => allowedViews.includes(item.id)),
+    [allowedViews]
+  );
+
+  // Enforce scoped workspace routing so non-admin roles only land inside allowed sections
+  useEffect(() => {
+    if (!allowedViews.includes(activeView)) {
+      setActiveView(allowedViews[0] || "attendance");
+    }
+  }, [allowedViews, activeView]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -820,6 +999,10 @@ export default function ReddoxPortalDashboard() {
   };
 
   const changeView = (v: string) => {
+    if (!allowedViews.includes(v)) {
+      showToast(`Your ${effectiveRoleLabel} role does not have access to ${getViewLabel(v)}.`);
+      return;
+    }
     setActiveView(v);
     setActiveDropdown("");
     setSidebarOpen(false);
@@ -827,7 +1010,6 @@ export default function ReddoxPortalDashboard() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const currentChurch = churches[churchIndex];
   const unreadNotifs = notifications.filter((n) => n.u).length;
 
   const getMemberName = (id: number) => {
@@ -837,6 +1019,10 @@ export default function ReddoxPortalDashboard() {
 
   // Sign out handler
   const handleSignOut = () => {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("reddox_scoped_staff_session");
+    }
+    setScopedSession(null);
     logout();
     router.push("/auth#signin");
   };
@@ -874,7 +1060,7 @@ export default function ReddoxPortalDashboard() {
 
           {/* Navigation Links */}
           <nav className="portal-nav">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const isActive = activeView === item.id;
               return (
                 <button
@@ -939,7 +1125,7 @@ export default function ReddoxPortalDashboard() {
                 <div className="portal-chb-text">
                   <span className="portal-chb-name">{currentChurch.n}</span>
                   <div className="portal-chb-meta">
-                    <span className="portal-chb-role">{currentChurch.r}</span>
+                    <span className="portal-chb-role">{effectiveRoleLabel}</span>
                     <span className="portal-chb-dot" />
                     <span className="portal-chb-branch">Main Branch</span>
                   </div>
@@ -985,53 +1171,60 @@ export default function ReddoxPortalDashboard() {
               )}
             </div>
 
-            {/* Search Bar */}
-            <div className="portal-srch">
-              <input
-                type="text"
-                placeholder="Search members, tithes, events…"
-                value={memberSearch}
-                onChange={(e) => {
-                  setMemberSearch(e.target.value);
-                  if (activeView !== "members") {
-                    setActiveView("members");
-                    setMemberDeptFilter("All");
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+            {/* Search Bar (only shown if role can access Members directory) */}
+            {allowedViews.includes("members") ? (
+              <div className="portal-srch">
+                <input
+                  type="text"
+                  placeholder="Search members, tithes, events…"
+                  value={memberSearch}
+                  onChange={(e) => {
+                    setMemberSearch(e.target.value);
                     if (activeView !== "members") {
-                      setActiveView("members");
+                      changeView("members");
+                      setMemberDeptFilter("All");
                     }
-                  }
-                }}
-              />
-              {memberSearch && (
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      if (activeView !== "members") {
+                        changeView("members");
+                      }
+                    }
+                  }}
+                />
+                {memberSearch && (
+                  <button
+                    type="button"
+                    className="portal-srch-clear"
+                    onClick={() => setMemberSearch("")}
+                    title="Clear search"
+                    aria-label="Clear search"
+                  >
+                    <SvgIcon name="x" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="portal-srch-clear"
-                  onClick={() => setMemberSearch("")}
-                  title="Clear search"
-                  aria-label="Clear search"
+                  className="portal-srch-btn"
+                  onClick={() => {
+                    if (activeView !== "members") {
+                      changeView("members");
+                      setMemberDeptFilter("All");
+                    }
+                  }}
+                  title="Search"
+                  aria-label="Search"
                 >
-                  ✕
+                  <SvgIcon name="search" />
                 </button>
-              )}
-              <button
-                type="button"
-                className="portal-srch-btn"
-                onClick={() => {
-                  if (activeView !== "members") {
-                    setActiveView("members");
-                    setMemberDeptFilter("All");
-                  }
-                }}
-                title="Search"
-                aria-label="Search"
-              >
-                <SvgIcon name="search" />
-              </button>
-            </div>
+              </div>
+            ) : (
+              <div className="portal-scoped-role-pill">
+                <SvgIcon name="shield" />
+                <span>{effectiveRoleLabel} Workspace</span>
+              </div>
+            )}
 
             {/* Top Right Actions */}
             <div className="portal-tr">
@@ -1091,15 +1284,19 @@ export default function ReddoxPortalDashboard() {
                 >
                   <div className="portal-av-wrap">
                     <span className="portal-av">
-                      {user?.name ? getInitials(user.name) : "SB"}
+                      {scopedSession?.name
+                        ? getInitials(scopedSession.name)
+                        : user?.name
+                          ? getInitials(user.name)
+                          : "SB"}
                     </span>
                     <span className="portal-av-online" />
                   </div>
                   <div className="portal-user-text">
                     <span className="portal-user-name">
-                      {user?.name || "Sister Blessing Adeyemi"}
+                      {scopedSession?.name || user?.name || "Sister Blessing Adeyemi"}
                     </span>
-                    <span className="portal-user-badge">Administrator</span>
+                    <span className="portal-user-badge">{effectiveRoleLabel}</span>
                   </div>
                   <SvgIcon name="chev" className="portal-user-chev" />
                 </button>
@@ -1107,36 +1304,44 @@ export default function ReddoxPortalDashboard() {
                   <div className="portal-dd">
                     <div className="portal-user-card">
                       <span className="portal-av lg">
-                        {user?.name ? getInitials(user.name) : "SB"}
+                        {scopedSession?.name
+                          ? getInitials(scopedSession.name)
+                          : user?.name
+                            ? getInitials(user.name)
+                            : "SB"}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <strong>{user?.name || "Sister Blessing Adeyemi"}</strong>
-                        <small>{user?.email || "blessing.adeyemi@gmail.com"}</small>
+                        <strong>{scopedSession?.name || user?.name || "Sister Blessing Adeyemi"}</strong>
+                        <small>{scopedSession?.email || user?.email || "blessing.adeyemi@gmail.com"}</small>
                         <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
-                          <span className="portal-user-badge">Administrator</span>
+                          <span className="portal-user-badge">{effectiveRoleLabel}</span>
                           <span style={{ fontSize: 11, color: "var(--mu)" }}>· {currentChurch.n}</span>
                         </div>
                       </div>
                     </div>
                     <div className="portal-dd-sep" />
-                    <button
-                      onClick={() => {
-                        setActiveDropdown("");
-                        changeView("settings");
-                      }}
-                    >
-                      <SvgIcon name="gear" />
-                      <p>Account &amp; settings</p>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setActiveDropdown("");
-                        changeView("notifications");
-                      }}
-                    >
-                      <SvgIcon name="bell" />
-                      <p>Notifications</p>
-                    </button>
+                    {allowedViews.includes("settings") && (
+                      <button
+                        onClick={() => {
+                          setActiveDropdown("");
+                          changeView("settings");
+                        }}
+                      >
+                        <SvgIcon name="gear" />
+                        <p>Account &amp; settings</p>
+                      </button>
+                    )}
+                    {allowedViews.includes("notifications") && (
+                      <button
+                        onClick={() => {
+                          setActiveDropdown("");
+                          changeView("notifications");
+                        }}
+                      >
+                        <SvgIcon name="bell" />
+                        <p>Notifications</p>
+                      </button>
+                    )}
                     <button onClick={handleSignOut} className="portal-dd-danger">
                       <SvgIcon name="out" />
                       <p>Sign out</p>
@@ -1147,11 +1352,37 @@ export default function ReddoxPortalDashboard() {
             </div>
           </header>
 
+          {/* Role Preview Notice Banner (only visible when Admin is previewing a worker position) */}
+          {scopedSession?.isPreview && (
+            <div className="portal-preview-banner">
+              <div className="portal-preview-banner-info">
+                <SvgIcon name="eye" />
+                <span>
+                  Previewing <strong>{scopedSession.name}</strong> ({scopedSession.role}) &mdash; only assigned pages ({allowedViews.map(getViewLabel).join(", ")}) are visible
+                </span>
+              </div>
+              <button
+                type="button"
+                className="portal-btn sm p"
+                onClick={() => {
+                  setScopedSession(null);
+                  if (typeof window !== "undefined") {
+                    localStorage.removeItem("reddox_scoped_staff_session");
+                  }
+                  setActiveView("staff");
+                  showToast("Returned to Administrator workspace.");
+                }}
+              >
+                Exit Preview
+              </button>
+            </div>
+          )}
+
           {/* =========================================
               VIEW CONTENT ROUTER
               ========================================= */}
           <div className="portal-vw">
-            {activeView === "dashboard" && (
+            {activeView === "dashboard" && allowedViews.includes("dashboard") && (
               <DashboardView
                 members={members}
                 sessions={sessions}
@@ -1165,7 +1396,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "members" && (
+            {activeView === "members" && allowedViews.includes("members") && (
               <MembersView
                 members={members}
                 search={memberSearch}
@@ -1188,7 +1419,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "attendance" && (
+            {activeView === "attendance" && allowedViews.includes("attendance") && (
               <AttendanceView
                 members={members}
                 sessions={sessions}
@@ -1291,7 +1522,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "events" && (
+            {activeView === "events" && allowedViews.includes("events") && (
               <EventsView
                 events={events}
                 members={members}
@@ -1325,11 +1556,11 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "finances" && (
+            {activeView === "finances" && allowedViews.includes("finances") && (
               <FinancesView
                 giving={giving}
                 expenses={expenses}
-                churchRole={currentChurch.r}
+                churchRole={allowedViews.includes("finances") ? "Admin" : currentChurch.r}
                 tab={financeTab}
                 onTabChange={setFinanceTab}
                 getMemberName={getMemberName}
@@ -1339,7 +1570,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "visitors" && (
+            {activeView === "visitors" && allowedViews.includes("visitors") && (
               <VisitorsView
                 visitors={visitors}
                 onRecordVisitor={() => setActiveModal("recordVisitor")}
@@ -1352,7 +1583,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "sermons" && (
+            {activeView === "sermons" && allowedViews.includes("sermons") && (
               <SermonsView
                 sermons={sermons}
                 onAddSermon={() => setActiveModal("addSermon")}
@@ -1363,7 +1594,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "reports" && (
+            {activeView === "reports" && allowedViews.includes("reports") && (
               <ReportsView
                 churchName={currentChurch.n}
                 members={members}
@@ -1376,16 +1607,79 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "staff" && (
+            {activeView === "staff" && allowedViews.includes("staff") && (
               <StaffView
                 staff={staff}
-                churchRole={currentChurch.r}
+                churchName={currentChurch.n}
+                churchRole={effectiveRoleLabel}
+                portalBaseUrl={portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "")}
                 onInviteStaff={() => setActiveModal("inviteStaff")}
                 onRoleChange={(idx: any, role: any) => {
+                  const defaultViews = getDefaultViewsForRole(role);
                   setStaff((prev) =>
-                    prev.map((s, i) => (i === idx ? { ...s, r: role } : s))
+                    prev.map((s, i) => (i === idx ? { ...s, r: role, allowedViews: defaultViews } : s))
                   );
-                  showToast("Staff permission role updated.");
+                  showToast(`Role updated to ${role} (${isAdminRoleName(role) ? "Full Admin Access" : `${defaultViews.length} modules`}).`);
+                }}
+                onPreviewRole={(member: any) => {
+                  const views = isAdminRoleName(member.r)
+                    ? [...ALL_VIEW_IDS]
+                    : member.allowedViews?.length
+                      ? member.allowedViews
+                      : getDefaultViewsForRole(member.r);
+                  const previewSession = {
+                    name: member.n,
+                    role: member.r,
+                    email: member.e,
+                    churchName: currentChurch.n,
+                    allowedViews: views,
+                    isPreview: true,
+                  };
+                  setScopedSession(previewSession);
+                  setActiveView(views[0] || "attendance");
+                  showToast(`Previewing ${member.r} workspace`);
+                }}
+                onSendWhatsApp={(member: any) => {
+                  const views = isAdminRoleName(member.r)
+                    ? [...ALL_VIEW_IDS]
+                    : member.allowedViews?.length
+                      ? member.allowedViews
+                      : getDefaultViewsForRole(member.r);
+                  const base = portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "");
+                  const url = member.inviteUrl || buildStaffInviteUrl(base, {
+                    name: member.n,
+                    email: member.e,
+                    role: member.r,
+                    churchName: currentChurch.n,
+                    allowedViews: views,
+                  });
+                  const accessSummary = isAdminRoleName(member.r)
+                    ? "Full Administrator Access"
+                    : views.map(getViewLabel).join(", ");
+                  const msg =
+                    member.customMessage ||
+                    `Hello ${member.n},\n\nYou have been invited to serve at ${currentChurch.n} on REDDOX as *${member.r}*.\n\nYour workspace access: ${accessSummary}\n\nOpen your dedicated workspace here:\n${url}`;
+                  const waUrl = buildWhatsAppInviteUrl(member.ph, msg);
+                  window.open(waUrl, "_blank", "noopener,noreferrer");
+                  navigator.clipboard?.writeText(url);
+                  showToast(`Opening WhatsApp invite for ${member.n}...`);
+                }}
+                onCopyInviteLink={(member: any) => {
+                  const views = isAdminRoleName(member.r)
+                    ? [...ALL_VIEW_IDS]
+                    : member.allowedViews?.length
+                      ? member.allowedViews
+                      : getDefaultViewsForRole(member.r);
+                  const base = portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "");
+                  const url = member.inviteUrl || buildStaffInviteUrl(base, {
+                    name: member.n,
+                    email: member.e,
+                    role: member.r,
+                    churchName: currentChurch.n,
+                    allowedViews: views,
+                  });
+                  navigator.clipboard?.writeText(url);
+                  showToast(`Role invite link copied for ${member.n}`);
                 }}
                 onRevokeAccess={(idx: any) => {
                   const target = staff[idx];
@@ -1395,7 +1689,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "notifications" && (
+            {activeView === "notifications" && allowedViews.includes("notifications") && (
               <NotificationsView
                 churchName={currentChurch.n}
                 notifications={notifications}
@@ -1427,7 +1721,7 @@ export default function ReddoxPortalDashboard() {
               />
             )}
 
-            {activeView === "settings" && (
+            {activeView === "settings" && allowedViews.includes("settings") && (
               <SettingsView
                 church={currentChurch}
                 activity={activity}
@@ -1634,10 +1928,29 @@ export default function ReddoxPortalDashboard() {
 
       {activeModal === "inviteStaff" && (
         <InviteStaffModal
+          churchName={currentChurch.n}
+          portalBaseUrl={portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "")}
           onClose={() => setActiveModal(null)}
-          onSave={(inv: any) => {
+          onSave={(inv: any, sendViaWhatsApp: boolean) => {
             setStaff([...staff, { ...inv, s: "Invited" }]);
-            showToast("Invitation recorded (Demo: email delivery simulated).");
+            setNotifications((prev) => [
+              {
+                id: Date.now(),
+                t: `Staff invite created: ${inv.n} (${inv.r})`,
+                w: "Just now",
+                u: true,
+              },
+              ...prev,
+            ]);
+            if (inv.inviteUrl) {
+              navigator.clipboard?.writeText(inv.inviteUrl);
+            }
+            if (sendViaWhatsApp && inv.whatsAppUrl) {
+              window.open(inv.whatsAppUrl, "_blank", "noopener,noreferrer");
+              showToast(`Opening WhatsApp to invite ${inv.n} as ${inv.r}.`);
+            } else {
+              showToast(`Invite saved & link copied for ${inv.n} (${inv.r}).`);
+            }
             setActiveModal(null);
           }}
         />
@@ -5061,60 +5374,186 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       /* =====================================================================
          VIEW 9: STAFF & ROLES
          ===================================================================== */
-      function StaffView({staff, churchRole, onInviteStaff, onRoleChange, onRevokeAccess}: any) {
-  if (churchRole === "Staff") {
-    return (
-      <div className="portal-cd portal-emp">
-        <div className="portal-ico">
-          <SvgIcon name="lock" />
-        </div>
-        <h3>Restricted Access</h3>
-        <p>Only Church Administrators can manage pastoral staff and role permissions.</p>
-      </div>
-      );
-  }
+      function StaffView({
+        staff,
+        churchRole,
+        onInviteStaff,
+        onRoleChange,
+        onPreviewRole,
+        onSendWhatsApp,
+        onCopyInviteLink,
+        onRevokeAccess,
+      }: any) {
+        if (!isAdminRoleName(churchRole)) {
+          return (
+            <div className="portal-cd portal-emp">
+              <div className="portal-ico">
+                <SvgIcon name="lock" />
+              </div>
+              <h3>Restricted Access</h3>
+              <p>Only Church Administrators can manage pastoral staff and role permissions.</p>
+            </div>
+          );
+        }
 
-      return (
-      <>
-        <div className="portal-hd">
-          <div>
-            <h1>Staff &amp; Roles</h1>
-            <p>
-              Manage access permissions for pastors, department leaders, and ushers
-            </p>
-          </div>
-          <div className="portal-acts">
-            <button onClick={onInviteStaff} className="portal-btn p">
-              <SvgIcon name="plus" />
-              <span>Invite staff</span>
-            </button>
-          </div>
-        </div>
+        const renderRoleScopePills = (member: any, isPrimary: boolean) => {
+          if (isPrimary || isAdminRoleName(member.r)) {
+            return <span className="portal-scope-chip admin">Full Dashboard (Admin)</span>;
+          }
+          const views = member.allowedViews?.length
+            ? member.allowedViews
+            : getDefaultViewsForRole(member.r);
+          return (
+            <div className="portal-role-scopes">
+              {views.map((v: string) => (
+                <span key={v} className="portal-scope-chip">
+                  {getViewLabel(v)}
+                </span>
+              ))}
+            </div>
+          );
+        };
 
-      <div className="portal-cd">
-        <div className="portal-tw portal-desktop-only">
-          <table>
-            <thead>
-              <tr>
-                <th>Person</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {staff.map((s: any, idx: number) => (
-                <tr key={idx}>
-                  <td>
-                      <div className="portal-nm">
+        return (
+          <>
+            <div className="portal-hd">
+              <div>
+                <h1>Staff &amp; Roles</h1>
+                <p>
+                  Invite team members to specific positions with scoped workspace access and WhatsApp invites
+                </p>
+              </div>
+              <div className="portal-acts">
+                <button type="button" onClick={onInviteStaff} className="portal-btn p">
+                  <SvgIcon name="plus" />
+                  <span>Invite staff</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="portal-cd">
+              <div className="portal-tw portal-desktop-only">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Person</th>
+                      <th>Role &amp; Workspace Access</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: "right" }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {staff.map((s: any, idx: number) => (
+                      <tr key={idx}>
+                        <td>
+                          <div className="portal-nm">
+                            <span className="portal-a">{getInitials(s.n)}</span>
+                            <div>
+                              <strong>{s.n}</strong>
+                              <small>{[s.ph, s.e].filter(Boolean).join(" · ") || "No contact info"}</small>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            <select
+                              value={s.r}
+                              disabled={idx === 0}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === "Custom Role") {
+                                  const custom = prompt("Enter custom ministry role title:", s.r);
+                                  if (custom && custom.trim()) {
+                                    onRoleChange(idx, custom.trim());
+                                  }
+                                } else {
+                                  onRoleChange(idx, val);
+                                }
+                              }}
+                            >
+                              {!STAFF_ROLES.includes(s.r) && (
+                                <option value={s.r}>{s.r} (Custom)</option>
+                              )}
+                              {STAFF_ROLES.map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ))}
+                            </select>
+                            {renderRoleScopePills(s, idx === 0)}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`portal-pill ${s.s === "Active" ? "ok" : "go"}`}>
+                            {s.s}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {idx === 0 ? (
+                            <small style={{ color: "var(--mu)" }}>Primary Admin</small>
+                          ) : (
+                            <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                              <button
+                                type="button"
+                                onClick={() => onSendWhatsApp(s)}
+                                className="portal-btn sm portal-wa-btn"
+                                title="Send personalized invite via WhatsApp"
+                              >
+                                <SvgIcon name="send" />
+                                <span>WhatsApp</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onCopyInviteLink(s)}
+                                className="portal-btn sm"
+                                title="Copy role-scoped portal link"
+                              >
+                                <SvgIcon name="copy" />
+                                <span>Link</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onPreviewRole(s)}
+                                className="portal-btn sm"
+                                title="Preview what this worker sees"
+                              >
+                                <SvgIcon name="eye" />
+                                <span>Preview</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRevokeAccess(idx)}
+                                className="portal-btn sm"
+                              >
+                                Revoke
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {staff.map((s: any, idx: number) => (
+                  <div key={idx} className="portal-mobile-card">
+                    <div className="portal-mobile-card-top">
+                      <div className="portal-nm" style={{ minWidth: 0 }}>
                         <span className="portal-a">{getInitials(s.n)}</span>
-                        <div>
-                          <strong>{s.n}</strong>
-                          <small>{s.e}</small>
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ display: "block", fontSize: 14 }}>{s.n}</strong>
+                          <small style={{ fontSize: 12, wordBreak: "break-all" }}>
+                            {[s.ph, s.e].filter(Boolean).join(" · ") || "No contact"}
+                          </small>
                         </div>
                       </div>
-                    </td>
-                    <td>
+                      <span className={`portal-pill ${s.s === "Active" ? "ok" : "go"}`}>
+                        {s.s}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
                       <select
                         value={s.r}
                         disabled={idx === 0}
@@ -5129,6 +5568,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                             onRoleChange(idx, val);
                           }
                         }}
+                        style={{ width: "100%" }}
                       >
                         {!STAFF_ROLES.includes(s.r) && (
                           <option value={s.r}>{s.r} (Custom)</option>
@@ -5139,93 +5579,56 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                           </option>
                         ))}
                       </select>
-                    </td>
-                    <td>
-                      <span
-                        className={`portal-pill ${s.s === "Active" ? "ok" : "go"
-                          }`}
-                      >
-                        {s.s}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: "right" }}>
+                      {renderRoleScopePills(s, idx === 0)}
                       {idx === 0 ? (
-                        <small style={{ color: "var(--mu)" }}>Primary Admin</small>
+                        <small style={{ color: "var(--mu)", fontWeight: 600 }}>Primary Admin</small>
                       ) : (
-                        <button
-                          onClick={() => onRevokeAccess(idx)}
-                          className="portal-btn sm"
-                        >
-                          Revoke access
-                        </button>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          <button
+                            type="button"
+                            onClick={() => onSendWhatsApp(s)}
+                            className="portal-btn sm portal-wa-btn"
+                            style={{ justifyContent: "center" }}
+                          >
+                            <SvgIcon name="send" />
+                            <span>WhatsApp</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onCopyInviteLink(s)}
+                            className="portal-btn sm"
+                            style={{ justifyContent: "center" }}
+                          >
+                            <SvgIcon name="copy" />
+                            <span>Copy Link</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPreviewRole(s)}
+                            className="portal-btn sm"
+                            style={{ justifyContent: "center" }}
+                          >
+                            <SvgIcon name="eye" />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRevokeAccess(idx)}
+                            className="portal-btn sm"
+                            style={{ justifyContent: "center" }}
+                          >
+                            Revoke
+                          </button>
+                        </div>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {staff.map((s: any, idx: number) => (
-            <div key={idx} className="portal-mobile-card">
-              <div className="portal-mobile-card-top">
-                <div className="portal-nm" style={{ minWidth: 0 }}>
-                  <span className="portal-a">{getInitials(s.n)}</span>
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ display: "block", fontSize: 14 }}>{s.n}</strong>
-                    <small style={{ fontSize: 12, wordBreak: "break-all" }}>{s.e}</small>
+                    </div>
                   </div>
-                </div>
-                <span className={`portal-pill ${s.s === "Active" ? "ok" : "go"}`}>
-                  {s.s}
-                </span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                <select
-                  value={s.r}
-                  disabled={idx === 0}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === "Custom Role") {
-                      const custom = prompt("Enter custom ministry role title:", s.r);
-                      if (custom && custom.trim()) {
-                        onRoleChange(idx, custom.trim());
-                      }
-                    } else {
-                      onRoleChange(idx, val);
-                    }
-                  }}
-                  style={{ width: "100%" }}
-                >
-                  {!STAFF_ROLES.includes(s.r) && (
-                    <option value={s.r}>{s.r} (Custom)</option>
-                  )}
-                  {STAFF_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                {idx === 0 ? (
-                  <small style={{ color: "var(--mu)", fontWeight: 600 }}>Primary Admin</small>
-                ) : (
-                  <button
-                    onClick={() => onRevokeAccess(idx)}
-                    className="portal-btn sm"
-                    style={{ width: "100%", justifyContent: "center" }}
-                  >
-                    Revoke access
-                  </button>
-                )}
+                ))}
               </div>
             </div>
-          ))}
-        </div>
-      </>
-      );
-}
+          </>
+        );
+      }
 
       /* =====================================================================
          VIEW 10: NOTIFICATIONS & ALERTS (NOTIFICATION CENTER PANEL)
@@ -7914,107 +8317,267 @@ function SettingsView({
                                 );
 }
 
-                                /* =====================================================================
-                                   MODAL 9: INVITE STAFF (WITH CUSTOM ROLE SUPPORT)
-                                   ===================================================================== */
-                                function InviteStaffModal({onClose, onSave}: any) {
+/* =====================================================================
+   MODAL 9: INVITE STAFF (SCOPED PERMISSIONS + WHATSAPP PERSONAL MESSAGE)
+   ===================================================================== */
+function InviteStaffModal({
+  churchName = "Grace Chapel",
+  portalBaseUrl = "",
+  onClose,
+  onSave,
+}: any) {
   const [name, setName] = useState("");
-                                const [email, setEmail] = useState("");
-                                const [role, setRole] = useState("Department Leader");
-                                const [customRole, setCustomRole] = useState("");
-                                const [error, setError] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("Usher");
+  const [customRole, setCustomRole] = useState("");
+  const [allowedViews, setAllowedViews] = useState<string[]>(getDefaultViewsForRole("Usher"));
+  const [customMessage, setCustomMessage] = useState("");
+  const [messageEdited, setMessageEdited] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
-                                  e.preventDefault();
-                                if (!email.trim() || !email.includes("@")) {
-                                  setError("Please enter a valid staff email address.");
-                                return;
-    }
-                                const finalRole = role === "Custom Role" ? customRole.trim() : role;
-                                if (role === "Custom Role" && !finalRole) {
-                                  setError("Please specify the custom ministry role title.");
-                                return;
-    }
-                                const finalName = name.trim() || email.split("@")[0];
-                                onSave({n: finalName, e: email.trim(), r: finalRole });
+  const effectiveRole = role === "Custom Role" ? customRole.trim() || "Ministry Worker" : role;
+  const isAdminInv = isAdminRoleName(effectiveRole);
+  const resolvedViews = isAdminInv ? ALL_VIEW_IDS : allowedViews;
+  const displayName = name.trim() || "Team Member";
+
+  const generatedUrl = buildStaffInviteUrl(portalBaseUrl, {
+    name: displayName,
+    email: email.trim() || undefined,
+    role: effectiveRole,
+    churchName,
+    allowedViews: resolvedViews,
+  });
+
+  const accessSummary = isAdminInv
+    ? "Full Administrator Access (all dashboard sections)"
+    : resolvedViews.map(getViewLabel).join(", ");
+
+  const defaultMessage = `Hello ${displayName},\n\nYou have been invited to serve at *${churchName}* on REDDOX as *${effectiveRole}*.\n\nAssigned workspace access: ${accessSummary}\n\nTap the link below to open your workspace:\n${generatedUrl}`;
+
+  const messageValue = messageEdited ? customMessage : defaultMessage;
+
+  const handleRoleChange = (nextRole: string) => {
+    setRole(nextRole);
+    setAllowedViews(getDefaultViewsForRole(nextRole));
   };
 
-                                return (
-                                <div className="portal-mo" onClick={onClose}>
-                                  <form
-                                    className="portal-md"
-                                    onClick={(e) => e.stopPropagation()}
-                                    onSubmit={handleSubmit}
-                                    noValidate
-                                    style={{ maxWidth: 480 }}
-                                  >
-                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                                      <h2 style={{ margin: 0, fontSize: 18 }}>Invite Pastoral Staff or Leader</h2>
-                                      <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }}>✕</button>
-                                    </div>
+  const toggleAllowedView = (viewId: string) => {
+    if (isAdminInv) return;
+    setAllowedViews((prev) => {
+      if (prev.includes(viewId)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((v) => v !== viewId);
+      }
+      return [...prev, viewId];
+    });
+  };
 
-                                    <div className="portal-fi">
-                                      <label>Full Name / Title</label>
-                                      <input
-                                        placeholder="e.g. Pastor Tunde Bakare"
-                                        value={name}
-                                        onChange={(e) => setName(e.target.value)}
-                                      />
-                                    </div>
+  const submitInvite = (sendViaWhatsApp: boolean) => {
+    if (!name.trim() && !phone.trim() && !email.trim()) {
+      setError("Please enter the person's name or WhatsApp number.");
+      return;
+    }
+    if (role === "Custom Role" && !customRole.trim()) {
+      setError("Please specify the custom ministry role title.");
+      return;
+    }
+    const finalName = name.trim() || (email.trim() ? email.split("@")[0] : phone.trim());
+    const finalUrl = buildStaffInviteUrl(portalBaseUrl, {
+      name: finalName,
+      email: email.trim() || undefined,
+      role: effectiveRole,
+      churchName,
+      allowedViews: resolvedViews,
+    });
+    const finalMessage = messageEdited
+      ? customMessage
+      : `Hello ${finalName},\n\nYou have been invited to serve at *${churchName}* on REDDOX as *${effectiveRole}*.\n\nAssigned workspace access: ${accessSummary}\n\nTap the link below to open your workspace:\n${finalUrl}`;
+    const whatsAppUrl = buildWhatsAppInviteUrl(phone, finalMessage);
 
-                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
-                                      <label>Email Address</label>
-                                      <input
-                                        type="email"
-                                        placeholder="leader@yourchurch.org"
-                                        value={email}
-                                        onChange={(e) => {
-                                          setEmail(e.target.value);
-                                          setError("");
-                                        }}
-                                      />
-                                      <div className="er">{error}</div>
-                                    </div>
+    onSave(
+      {
+        n: finalName,
+        e: email.trim(),
+        ph: phone.trim(),
+        r: effectiveRole,
+        allowedViews: resolvedViews,
+        inviteUrl: finalUrl,
+        customMessage: finalMessage,
+        whatsAppUrl,
+      },
+      sendViaWhatsApp
+    );
+  };
 
-                                    <div className="portal-fi">
-                                      <label>Ministry Role</label>
-                                      <select value={role} onChange={(e) => setRole(e.target.value)}>
-                                        {STAFF_ROLES.map((r) => (
-                                          <option key={r} value={r}>
-                                            {r === "Custom Role" ? "✦ Other / Custom Role (Type your own)..." : r}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
+  return (
+    <div className="portal-mo" onClick={onClose}>
+      <form
+        className="portal-md portal-invite-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitInvite(true);
+        }}
+        noValidate
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 18 }}>Invite Staff &amp; Assign Position</h2>
+            <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--mu)" }}>
+              Workers will only see the sections assigned to their role unless set to Administrator.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="portal-srch-clear" style={{ position: "static", transform: "none" }} aria-label="Close">
+            <SvgIcon name="x" />
+          </button>
+        </div>
 
-                                    {role === "Custom Role" && (
-                                      <div className="portal-fi">
-                                        <label>Specify Custom Role Title</label>
-                                        <input
-                                          placeholder="e.g. Evangelism Coordinator, Youth Deacon, Sanctuary Keeper"
-                                          value={customRole}
-                                          onChange={(e) => setCustomRole(e.target.value)}
-                                          autoFocus
-                                        />
-                                        <small style={{ color: "var(--mu)", fontSize: 11.5, marginTop: 4, display: "block" }}>
-                                          Type any departmental assignment or ministerial title.
-                                        </small>
-                                      </div>
-                                    )}
+        <div className="portal-invite-grid">
+          <div className="portal-fi">
+            <label>Full Name / Title *</label>
+            <input
+              placeholder="e.g. Brother David Okafor"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError("");
+              }}
+            />
+          </div>
 
-                                    <small style={{ color: "var(--mu)", display: "block", marginBottom: 14 }}>
-                                      Invited workers will receive access credentials for their assigned permissions.
-                                    </small>
+          <div className="portal-fi">
+            <label>WhatsApp Phone Number</label>
+            <input
+              type="tel"
+              placeholder="e.g. 0803 123 4567"
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setError("");
+              }}
+            />
+          </div>
+        </div>
 
-                                    <div className="portal-mf">
-                                      <button type="button" onClick={onClose} className="portal-btn">
-                                        Cancel
-                                      </button>
-                                      <button type="submit" className="portal-btn p">
-                                        Send invite
-                                      </button>
-                                    </div>
-                                  </form>
-                                </div>
-                                );
+        <div className="portal-invite-grid">
+          <div className="portal-fi">
+            <label>Email Address (Optional)</label>
+            <input
+              type="email"
+              placeholder="worker@yourchurch.org"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setError("");
+              }}
+            />
+          </div>
+
+          <div className="portal-fi">
+            <label>Assigned Position / Role *</label>
+            <select value={role} onChange={(e) => handleRoleChange(e.target.value)}>
+              {STAFF_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {r === "Custom Role" ? "Other / Custom Role..." : r}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {role === "Custom Role" && (
+          <div className="portal-fi">
+            <label>Specify Custom Role Title *</label>
+            <input
+              placeholder="e.g. Evangelism Coordinator, Protocol Lead"
+              value={customRole}
+              onChange={(e) => {
+                setCustomRole(e.target.value);
+                setError("");
+              }}
+              autoFocus
+            />
+          </div>
+        )}
+
+        {/* Scoped Workspace Modules */}
+        <div className="portal-fi">
+          <label>
+            Workspace Sections Visible to This Role
+          </label>
+          {isAdminInv ? (
+            <div className="portal-invite-admin-note">
+              <SvgIcon name="shield" />
+              <span>Administrator unlocks the complete church dashboard (all 11 modules).</span>
+            </div>
+          ) : (
+            <div className="portal-scope-picker">
+              {NON_ADMIN_VIEW_IDS.map((vid) => {
+                const active = allowedViews.includes(vid);
+                return (
+                  <button
+                    key={vid}
+                    type="button"
+                    className={`portal-scope-toggle ${active ? "on" : ""}`}
+                    onClick={() => toggleAllowedView(vid)}
+                  >
+                    <span className="portal-scope-check">
+                      {active && <SvgIcon name="check" />}
+                    </span>
+                    <span>{getViewLabel(vid)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Personalized WhatsApp Message */}
+        <div className="portal-fi">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <label style={{ margin: 0 }}>Personalized WhatsApp Invitation Message</label>
+            {messageEdited && (
+              <button
+                type="button"
+                onClick={() => setMessageEdited(false)}
+                style={{ border: 0, background: "none", color: "var(--bl)", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+              >
+                Reset template
+              </button>
+            )}
+          </div>
+          <textarea
+            rows={5}
+            value={messageValue}
+            onChange={(e) => {
+              setCustomMessage(e.target.value);
+              setMessageEdited(true);
+            }}
+            style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bd)", fontSize: 12.5, lineHeight: 1.45, resize: "vertical" }}
+          />
+        </div>
+
+        {error && <div className="er" style={{ display: "block", marginBottom: 10 }}>{error}</div>}
+
+        <div className="portal-mf" style={{ flexWrap: "wrap", gap: 8 }}>
+          <button type="button" onClick={onClose} className="portal-btn">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => submitInvite(false)}
+            className="portal-btn"
+          >
+            <SvgIcon name="copy" />
+            <span>Save &amp; Copy Link</span>
+          </button>
+          <button type="submit" className="portal-btn p portal-wa-primary">
+            <SvgIcon name="send" />
+            <span>Send via WhatsApp</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 }

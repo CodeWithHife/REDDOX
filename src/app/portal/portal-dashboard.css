@@ -7714,6 +7714,223 @@
   box-shadow: 0 2px 8px rgba(43, 32, 21, 0.08);
 }
 
+/* =========================================================================
+   LARGE CURRENCY BOX CONTAINMENT + SEARCH + SKELETON + GUIDE & SUPPORT
+   ========================================================================= */
+
+.portal-cd.portal-st {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.portal-st b {
+  font-size: clamp(17px, 2.2vw, 25px) !important;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.2 !important;
+}
+
+.portal-fin-hero-big {
+  font-size: clamp(24px, 4.2vw, 38px) !important;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.portal-fin-hero-dual b,
+.portal-fin-amt,
+.portal-rep-fin-box strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: clamp(14px, 2vw, 18px);
+}
+
+.portal-att-search-box {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 210px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.portal-att-search-box.compact {
+  flex: 0 1 220px;
+  min-width: 170px;
+}
+
+.portal-att-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: none !important;
+  outline: none;
+  padding: 8px 10px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.portal-att-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--mu);
+  padding: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.portal-att-search-submit {
+  border: none;
+  background: rgba(109, 42, 60, 0.09);
+  color: var(--bl);
+  padding: 8px 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+
+.portal-att-search-submit:hover {
+  background: var(--bl);
+  color: #ffffff;
+}
+
+.portal-att-search-submit .portal-i,
+.portal-att-search-clear .portal-i {
+  width: 14px;
+  height: 14px;
+}
+
+.portal-vis-post-submit {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid rgba(5, 150, 105, 0.28);
+}
+
+@keyframes portalShimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.portal-skel {
+  background: linear-gradient(90deg, rgba(43, 32, 21, 0.06) 25%, rgba(109, 42, 60, 0.1) 50%, rgba(43, 32, 21, 0.06) 75%);
+  background-size: 800px 100%;
+  animation: portalShimmer 1.35s infinite linear;
+}
+
+.portal-skel-logo {
+  width: 140px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.portal-skel-nav {
+  width: 100%;
+  height: 38px;
+  border-radius: 10px;
+}
+
+.portal-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.portal-guide-card {
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: rgba(249, 241, 227, 0.55);
+  border: 1px solid var(--bd);
+}
+
+.portal-guide-card h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--bl);
+}
+
+.portal-guide-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--tx);
+}
+
+.portal-support-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.portal-support-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(109, 42, 60, 0.1);
+  color: var(--bl);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.portal-support-number-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #ecfdf5;
+  border: 1px solid rgba(18, 140, 126, 0.28);
+}
+
+.portal-support-topics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portal-support-topic-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid var(--bd);
+  color: var(--tx);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.portal-support-topic-btn:hover {
+  border-color: var(--bl);
+  background: rgba(109, 42, 60, 0.04);
+}
+
+.portal-support-topic-btn .portal-i {
+  width: 15px;
+  height: 15px;
+  color: var(--mu);
+}
+
+
 
 
 

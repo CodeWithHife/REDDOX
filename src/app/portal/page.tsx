@@ -342,6 +342,21 @@ function SvgIcon({ name, className = "portal-i" }: { name: string; className?: s
           <polygon points="22 2 15 22 11 13 2 9 22 2" />
         </svg>
       );
+    case "book":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+        </svg>
+      );
+    case "help":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -402,7 +417,7 @@ const ROLE_DEFAULT_VIEWS: Record<string, string[]> = {
 
 function isAdminRoleName(role: string) {
   const r = (role || "").trim().toLowerCase();
-  return r === "administrator" || r === "admin" || r === "primary admin";
+  return r === "administrator" || r === "admin" || r === "primary admin" || r === "general admin";
 }
 
 function getDefaultViewsForRole(role: string): string[] {
@@ -499,10 +514,9 @@ export default function ReddoxPortalDashboard() {
   const [memberPage, setMemberPage] = useState(1);
   const [financeTab, setFinanceTab] = useState<"give" | "exp">("give");
 
-  // Churches
+  // Single General Admin Workspace by default after login/signup
   const [churches, setChurches] = useState([
-    { n: "Grace Chapel", r: "Admin" },
-    { n: "Hope Fellowship", r: "Staff" },
+    { n: "Grace Chapel", r: "General Admin" },
   ]);
 
   // Data Collections — 100% Dynamic, zero dummy data, synced to localStorage
@@ -519,6 +533,11 @@ export default function ReddoxPortalDashboard() {
   const [notifPrefs, setNotifPrefs] = useState({ fu: true, ev: true, vi: false });
   const [activity, setActivity] = useState<any[]>([]);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
+  const [showBootSkeleton, setShowBootSkeleton] = useState(true);
+  const [showWelcomeGuide, setShowWelcomeGuide] = useState(false);
+  const [settingsSectionOverride, setSettingsSectionOverride] = useState<
+    null | "profile" | "account" | "branches" | "data" | "guide" | "support"
+  >(null);
   const [portalBaseUrl, setPortalBaseUrl] = useState<string>("");
   const [scopedSession, setScopedSession] = useState<{
     name: string;
@@ -880,15 +899,30 @@ export default function ReddoxPortalDashboard() {
         try {
           const parsed = JSON.parse(savedProfile);
           if (parsed.churchName) {
-            setChurches((prev) => [
-              { n: parsed.churchName, r: "Admin" },
-              ...prev.slice(1),
-            ]);
+            setChurches([{ n: parsed.churchName, r: "General Admin" }]);
           }
         } catch (e) {
           // fallback
         }
       }
+
+      // Trigger skeleton loader transition after login / signup, and check first-signup guide popup
+      const shouldBoot = localStorage.getItem("reddox_portal_boot") === "1";
+      const shouldGuide = localStorage.getItem("reddox_first_signup_guide") === "1" && !localStorage.getItem("reddox_guide_dismissed");
+      if (shouldBoot) {
+        localStorage.removeItem("reddox_portal_boot");
+      }
+      if (shouldGuide) {
+        localStorage.removeItem("reddox_first_signup_guide");
+      }
+      const timer = window.setTimeout(() => {
+        setShowBootSkeleton(false);
+        if (shouldGuide) {
+          setShowWelcomeGuide(true);
+        }
+      }, shouldBoot ? 850 : 350);
+      // Cleanup happens on unmount via ref or passive clear
+      void timer;
 
       // Resolve shareable non-localhost base URL for WhatsApp staff invite links
       const savedPublicBase = localStorage.getItem("reddox_public_base_url");
@@ -1020,15 +1054,60 @@ export default function ReddoxPortalDashboard() {
     return () => window.removeEventListener("hashchange", handleHash);
   }, []);
 
-  const currentChurch = churches[churchIndex];
+  const currentChurch = churches[churchIndex] || churches[0];
   const effectiveRoleLabel = scopedSession
     ? scopedSession.role
-    : currentChurch.r === "Admin"
-      ? "Administrator"
+    : isAdminRoleName(currentChurch.r)
+      ? "General Admin"
       : currentChurch.r;
   const isAdminAccess = scopedSession
     ? isAdminRoleName(scopedSession.role)
-    : currentChurch.r === "Admin";
+    : isAdminRoleName(currentChurch.r);
+
+  // Sync invited staff & newly created worker workspaces from /api/staff so Admin reflects acceptances immediately
+  useEffect(() => {
+    if (!isDataLoaded || typeof window === "undefined") return;
+    const churchTitle = currentChurch?.n || "Grace Chapel";
+    const syncStaffRemote = () => {
+      fetch(`/api/staff?church=${encodeURIComponent(churchTitle)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const remote: any[] = data?.records || [];
+          if (!remote.length) return;
+          setStaff((prev) => {
+            const next = [...prev];
+            let changed = false;
+            for (const rec of remote) {
+              const idx = next.findIndex(
+                (s) =>
+                  (rec.inviteId && s.inviteId === rec.inviteId) ||
+                  (rec.e && s.e?.toLowerCase() === rec.e.toLowerCase()) ||
+                  (s.n?.toLowerCase() === rec.n?.toLowerCase() && s.r === rec.r)
+              );
+              if (idx >= 0) {
+                if (next[idx].s !== rec.s || next[idx].n !== rec.n) {
+                  next[idx] = { ...next[idx], ...rec };
+                  changed = true;
+                }
+              } else {
+                next.push(rec);
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        })
+        .catch(() => { });
+    };
+
+    syncStaffRemote();
+    const staffPoll = activeView === "staff" || isAdminAccess
+      ? window.setInterval(syncStaffRemote, 5000)
+      : null;
+    return () => {
+      if (staffPoll !== null) window.clearInterval(staffPoll);
+    };
+  }, [isDataLoaded, currentChurch?.n, activeView, isAdminAccess]);
   const allowedViews = useMemo(() => {
     if (isAdminAccess) return ALL_VIEW_IDS;
     if (scopedSession?.allowedViews?.length) return scopedSession.allowedViews;
@@ -1083,6 +1162,10 @@ export default function ReddoxPortalDashboard() {
     router.push("/auth#signin");
   };
 
+  if (showBootSkeleton && !pendingInvite) {
+    return <PortalDashboardSkeleton />;
+  }
+
   if (pendingInvite) {
     return (
       <InviteAccountOnboarding
@@ -1094,6 +1177,7 @@ export default function ReddoxPortalDashboard() {
           role: string;
           churchName: string;
           allowedViews: string[];
+          isNewAccount?: boolean;
         }) => {
           const sessionObj = {
             name: account.name,
@@ -1104,29 +1188,69 @@ export default function ReddoxPortalDashboard() {
             isPreview: false,
           };
           setScopedSession(sessionObj);
+          setShowBootSkeleton(true);
+          window.setTimeout(() => {
+            setShowBootSkeleton(false);
+            if (account.isNewAccount && !localStorage.getItem("reddox_guide_dismissed")) {
+              setShowWelcomeGuide(true);
+            }
+          }, 800);
           if (typeof window !== "undefined") {
             localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
             const firstView = account.allowedViews[0] || "attendance";
             window.history.replaceState(null, "", `/portal#${firstView}`);
           }
           if (account.churchName) {
-            setChurches((prev) => [
+            setChurches([
               {
                 n: account.churchName,
-                r: isAdminRoleName(account.role) ? "Admin" : account.role,
+                r: isAdminRoleName(account.role) ? "General Admin" : account.role,
               },
-              ...prev.slice(1),
             ]);
           }
-          setStaff((prev) =>
-            prev.map((s) =>
+          setStaff((prev) => {
+            const exists = prev.some(
+              (s) =>
+                (pendingInvite.inviteId && s.inviteId === pendingInvite.inviteId) ||
+                (account.email && s.e?.toLowerCase() === account.email.toLowerCase()) ||
+                (s.n?.toLowerCase() === pendingInvite.name.toLowerCase() && s.r === pendingInvite.role)
+            );
+            if (!exists) {
+              return [
+                ...prev,
+                {
+                  inviteId: pendingInvite.inviteId,
+                  n: account.name,
+                  e: account.email,
+                  ph: account.phone,
+                  r: account.role,
+                  allowedViews: account.allowedViews,
+                  s: "Active",
+                },
+              ];
+            }
+            return prev.map((s) =>
               (pendingInvite.inviteId && s.inviteId === pendingInvite.inviteId) ||
               (account.email && s.e?.toLowerCase() === account.email.toLowerCase()) ||
               (s.n?.toLowerCase() === pendingInvite.name.toLowerCase() && s.r === pendingInvite.role)
                 ? { ...s, n: account.name, e: account.email, ph: account.phone || s.ph, s: "Active" }
                 : s
-            )
-          );
+            );
+          });
+          fetch("/api/staff", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "activate",
+              inviteId: pendingInvite.inviteId,
+              churchName: account.churchName,
+              name: account.name,
+              email: account.email,
+              phone: account.phone,
+              role: account.role,
+              allowedViews: account.allowedViews,
+            }),
+          }).catch(() => { });
           updateCurrentUser?.({
             name: account.name,
             email: account.email,
@@ -1258,15 +1382,19 @@ export default function ReddoxPortalDashboard() {
                     </div>
                   </div>
                   <div className="portal-dd-sep" />
-                  <h4>Switch Workspace</h4>
+                  <h4>Workspaces</h4>
                   {churches.map((ch, idx) => (
                     <button
                       key={idx}
-                      className={`portal-dd-item ${idx === churchIndex ? "active" : ""}`}
+                      className={`portal-dd-item ${!scopedSession && idx === churchIndex ? "active" : ""}`}
                       onClick={() => {
                         setChurchIndex(idx);
+                        setScopedSession(null);
+                        if (typeof window !== "undefined") {
+                          localStorage.removeItem("reddox_scoped_staff_session");
+                        }
                         setActiveDropdown("");
-                        showToast(`Switched to ${ch.n} (${ch.r} role)`);
+                        showToast(`Active workspace: ${ch.n} (${ch.r})`);
                       }}
                     >
                       <span className="portal-dd-badge">
@@ -1275,12 +1403,52 @@ export default function ReddoxPortalDashboard() {
                       <div className="portal-dd-info">
                         <strong>{ch.n}</strong>
                         <small>
-                          {ch.r} {idx === churchIndex ? "· Active" : ""}
+                          {ch.r} {!scopedSession && idx === churchIndex ? "· Active" : ""}
                         </small>
                       </div>
-                      {idx === churchIndex && <span className="portal-dd-check">✓</span>}
+                      {!scopedSession && idx === churchIndex && <span className="portal-dd-check">✓</span>}
                     </button>
                   ))}
+                  {isAdminAccess && staff.filter((s) => s.s === "Active").length > 0 && (
+                    <>
+                      <div className="portal-dd-sep" />
+                      <h4>Created Staff Workspaces</h4>
+                      {staff
+                        .filter((s) => s.s === "Active")
+                        .map((member, mIdx) => (
+                          <button
+                            key={member.inviteId || mIdx}
+                            className="portal-dd-item"
+                            onClick={() => {
+                              const views = isAdminRoleName(member.r)
+                                ? [...ALL_VIEW_IDS]
+                                : member.allowedViews?.length
+                                  ? member.allowedViews
+                                  : getDefaultViewsForRole(member.r);
+                              setScopedSession({
+                                name: member.n,
+                                role: member.r,
+                                email: member.e,
+                                churchName: currentChurch.n,
+                                allowedViews: views,
+                                isPreview: true,
+                              });
+                              setActiveView(views[0] || "attendance");
+                              setActiveDropdown("");
+                              showToast(`Viewing ${member.n} (${member.r} Workspace)`);
+                            }}
+                          >
+                            <span className="portal-dd-badge">
+                              {getInitials(member.n)}
+                            </span>
+                            <div className="portal-dd-info">
+                              <strong>{member.r} Workspace</strong>
+                              <small>{member.n} · Active</small>
+                            </div>
+                          </button>
+                        ))}
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1687,12 +1855,27 @@ export default function ReddoxPortalDashboard() {
             {activeView === "visitors" && allowedViews.includes("visitors") && (
               <VisitorsView
                 visitors={visitors}
+                churchName={currentChurch.n}
                 onRecordVisitor={() => setActiveModal("recordVisitor")}
                 onStatusChange={(id: any, status: any) => {
                   setVisitors((prev) =>
                     prev.map((v) => (v.id === id ? { ...v, s: status } : v))
                   );
                   showToast("Visitor follow-up status updated.");
+                }}
+                onFollowUp={(vis: any) => {
+                  const msg = `Praise God ${vis.n}! It has been 5 days since you worshipped with us at ${currentChurch.n}. Just checking in to pray with you and hear how your week is going. We would love to welcome you again this Sunday!`;
+                  const waUrl = buildWhatsAppInviteUrl(vis.ph, msg);
+                  window.open(waUrl, "_blank", "noopener,noreferrer");
+                  navigator.clipboard?.writeText(msg);
+                  setVisitors((prev) =>
+                    prev.map((v) =>
+                      v.id === vis.id
+                        ? { ...v, followUpSent: true, s: v.s === "New" ? "Contacted" : v.s }
+                        : v
+                    )
+                  );
+                  showToast(`Opening 5-day WhatsApp follow-up for ${vis.n}.`);
                 }}
               />
             )}
@@ -1843,6 +2026,8 @@ export default function ReddoxPortalDashboard() {
               <SettingsView
                 church={currentChurch}
                 activity={activity}
+                initialSection={settingsSectionOverride}
+                onClearInitialSection={() => setSettingsSectionOverride(null)}
                 memberCount={members.length}
                 sessionsCount={sessions.length}
                 eventsCount={events.length}
@@ -2051,6 +2236,21 @@ export default function ReddoxPortalDashboard() {
           onClose={() => setActiveModal(null)}
           onSave={(inv: any, sendViaWhatsApp: boolean) => {
             setStaff([...staff, { ...inv, s: "Invited" }]);
+            fetch("/api/staff", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "invite",
+                inviteId: inv.inviteId,
+                churchName: currentChurch.n,
+                name: inv.n,
+                email: inv.e,
+                phone: inv.ph,
+                role: inv.r,
+                allowedViews: inv.allowedViews,
+                inviteUrl: inv.inviteUrl,
+              }),
+            }).catch(() => { });
             setNotifications((prev) => [
               {
                 id: Date.now(),
@@ -2070,6 +2270,30 @@ export default function ReddoxPortalDashboard() {
               showToast(`Invite saved & link copied for ${inv.n} (${inv.r}).`);
             }
             setActiveModal(null);
+          }}
+        />
+      )}
+
+      {/* First-Time Signup Welcome Guide Popup */}
+      {showWelcomeGuide && (
+        <WelcomeGuideModal
+          churchName={currentChurch.n}
+          canOpenSettingsGuide={allowedViews.includes("settings")}
+          onOpenGuide={() => {
+            setShowWelcomeGuide(false);
+            if (typeof window !== "undefined") {
+              localStorage.setItem("reddox_guide_dismissed", "1");
+            }
+            if (allowedViews.includes("settings")) {
+              setSettingsSectionOverride("guide");
+              changeView("settings");
+            }
+          }}
+          onCancel={() => {
+            setShowWelcomeGuide(false);
+            if (typeof window !== "undefined") {
+              localStorage.setItem("reddox_guide_dismissed", "1");
+            }
           }}
         />
       )}
@@ -2553,6 +2777,11 @@ function AttendanceView({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  // Visitor & QR search filters
+  const [qrSearch, setQrSearch] = useState("");
+  const [visSearch, setVisSearch] = useState("");
+  const [lastSubmittedVisitor, setLastSubmittedVisitor] = useState<any | null>(null);
+
   // Visitor Form State
   const [visName, setVisName] = useState("");
   const [visPhone, setVisPhone] = useState("");
@@ -2791,8 +3020,34 @@ function AttendanceView({
   // Members eligible to scan (who haven't scanned in via QR yet)
   const unscannedMembers = useMemo(() => {
     const scannedIds = new Set(qrList.map((q: any) => q.memberId));
-    return members.filter((m: any) => !scannedIds.has(m.id));
-  }, [members, qrList]);
+    return members.filter((m: any) => {
+      if (scannedIds.has(m.id)) return false;
+      if (!qrSearch.trim()) return true;
+      const q = qrSearch.toLowerCase();
+      return (m.n || "").toLowerCase().includes(q) || (m.d || "").toLowerCase().includes(q);
+    });
+  }, [members, qrList, qrSearch]);
+
+  const filteredQrList = useMemo(() => {
+    if (!qrSearch.trim()) return qrList;
+    const q = qrSearch.toLowerCase();
+    return qrList.filter(
+      (item: any) =>
+        (item.name || "").toLowerCase().includes(q) ||
+        (item.dept || "").toLowerCase().includes(q)
+    );
+  }, [qrList, qrSearch]);
+
+  const filteredVisitorList = useMemo(() => {
+    if (!visSearch.trim()) return visitorList;
+    const q = visSearch.toLowerCase();
+    return visitorList.filter(
+      (v: any) =>
+        (v.n || "").toLowerCase().includes(q) ||
+        (v.w || "").toLowerCase().includes(q) ||
+        (v.ph || "").includes(visSearch.trim())
+    );
+  }, [visitorList, visSearch]);
 
   // Quick Action: Simulate QR Check-in
   const handleSimulateQrScan = (e: React.FormEvent) => {
@@ -2850,6 +3105,7 @@ function AttendanceView({
     };
 
     onAddSessionVisitor(newVis);
+    setLastSubmittedVisitor(newVis);
 
     // Reset form
     setVisName("");
@@ -2862,9 +3118,20 @@ function AttendanceView({
 
   // Quick Action: Send WhatsApp Welcome Message to Visitor
   const handleSendWelcome = (vis: any) => {
-    const greeting = `Praise God ${vis.n}! Thank you for worshipping with us today at ${currentSession?.n || "RCCG Rehoboth Chapel"}. It was an honor having you! We pray God's supernatural blessings and open doors upon your life. We look forward to seeing you again. - RCCG Rehoboth Pastoral Care`;
+    const greeting = `Praise God ${vis.n}! Thank you for worshipping with us today at ${churchName || currentSession?.n || "Church"}. It was an honor having you! We pray God's supernatural blessings upon your life and look forward to seeing you again.`;
+    const waUrl = buildWhatsAppInviteUrl(vis.ph, greeting);
+    window.open(waUrl, "_blank", "noopener,noreferrer");
     navigator.clipboard?.writeText(greeting);
-    showToast?.(`Personalized welcome message for ${vis.n} copied to clipboard! Ready to paste into WhatsApp.`);
+    showToast?.(`Opening WhatsApp welcome message for ${vis.n}.`);
+  };
+
+  // Quick Action: 5-Day Follow-Up Message on WhatsApp
+  const handleSendFiveDayFollowUp = (vis: any) => {
+    const msg = `Praise God ${vis.n}! It has been 5 days since you worshipped with us at ${churchName || currentSession?.n || "Church"}. We just wanted to check in on you, pray with you, and remind you that you are warmly invited again this Sunday!`;
+    const waUrl = buildWhatsAppInviteUrl(vis.ph, msg);
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+    navigator.clipboard?.writeText(msg);
+    showToast?.(`5-day follow-up WhatsApp message ready for ${vis.n}.`);
   };
 
   // Export Comprehensive CSV Service Attendance Report
@@ -2969,7 +3236,7 @@ Theme: ${currentSession.notes || "Worship Service"}
 *FIRST-TIMERS HARVEST:*
 ${visitorList.length > 0 ? visitorList.map((v: any, idx: number) => `${idx + 1}. ${v.n} (${v.g}) - Invited by ${v.w}`).join("\n") : "None recorded for this service."}
 
-_Prepared automatically by REDDOX Church Management System._`;
+_Prepared by ${churchName || "Church"} Administration._`;
 
     navigator.clipboard?.writeText(brief);
     showToast?.("Pastor's executive attendance brief copied to clipboard!");
@@ -3226,18 +3493,38 @@ _Prepared automatically by REDDOX Church Management System._`;
             <div className="portal-cd">
               {/* Toolbar */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
-                <div style={{ display: "flex", gap: 10, flex: 1, minWidth: 260 }}>
-                  <input
-                    type="text"
-                    placeholder="Search members by name or phone..."
-                    value={memberSearch}
-                    onChange={(e) => setMemberSearch(e.target.value)}
-                    style={{ flex: 1, padding: "8px 12px", fontSize: 13, borderRadius: 8, border: "1px solid var(--bd)" }}
-                  />
+                <div style={{ display: "flex", gap: 8, flex: 1, minWidth: 240, flexWrap: "wrap" }}>
+                  <div className="portal-att-search-box">
+                    <input
+                      type="text"
+                      placeholder="Search members by name or phone..."
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                    />
+                    {memberSearch && (
+                      <button
+                        type="button"
+                        className="portal-att-search-clear"
+                        onClick={() => setMemberSearch("")}
+                        aria-label="Clear search"
+                      >
+                        <SvgIcon name="x" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="portal-att-search-submit"
+                      onClick={() => setMemberSearch((v) => v.trim())}
+                      title="Search member name"
+                      aria-label="Search member name"
+                    >
+                      <SvgIcon name="search" />
+                    </button>
+                  </div>
                   <select
                     value={deptFilter}
                     onChange={(e) => setDeptFilter(e.target.value)}
-                    style={{ padding: "8px 12px", fontSize: 13, borderRadius: 8, border: "1px solid var(--bd)", minWidth: 150 }}
+                    style={{ padding: "8px 12px", fontSize: 13, borderRadius: 8, border: "1px solid var(--bd)", minWidth: 140 }}
                   >
                     {departments.map((d) => (
                       <option key={d} value={d}>
@@ -3505,16 +3792,35 @@ _Prepared automatically by REDDOX Church Management System._`;
 
                   {/* Scanned Attendees Feed */}
                   <div className="portal-cd" style={{ padding: "14px 16px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                      <h4 style={{ margin: 0, fontSize: 14 }}>
-                        Live Scanned Feed ({qrCount})
-                      </h4>
-                      <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
-                        Real-time digital check-in records
-                      </span>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: 14 }}>
+                          Live Scanned Feed ({qrCount})
+                        </h4>
+                        <span style={{ fontSize: 11.5, color: "var(--mu)" }}>
+                          Real-time digital check-in records
+                        </span>
+                      </div>
+                      <div className="portal-att-search-box compact">
+                        <input
+                          type="text"
+                          placeholder="Search name..."
+                          value={qrSearch}
+                          onChange={(e) => setQrSearch(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="portal-att-search-submit"
+                          onClick={() => setQrSearch((v) => v.trim())}
+                          title="Search scanned names"
+                          aria-label="Search scanned names"
+                        >
+                          <SvgIcon name="search" />
+                        </button>
+                      </div>
                     </div>
 
-                    {qrList.length > 0 ? (
+                    {filteredQrList.length > 0 ? (
                     <>
                       <div className="portal-desktop-only" style={{ overflowX: "auto" }}>
                         <table style={{ width: "100%", textAlign: "left", fontSize: 12.5, borderCollapse: "collapse" }}>
@@ -3527,7 +3833,7 @@ _Prepared automatically by REDDOX Church Management System._`;
                             </tr>
                           </thead>
                           <tbody>
-                            {qrList.map((q: any) => (
+                            {filteredQrList.map((q: any) => (
                               <tr key={q.id} style={{ borderBottom: "1px solid rgba(0, 0, 0, 0.04)" }}>
                                 <td style={{ padding: "8px", fontWeight: 700, color: "var(--tx)" }}>
                                   {q.name}
@@ -3558,7 +3864,7 @@ _Prepared automatically by REDDOX Church Management System._`;
                         </table>
                       </div>
                       <div className="portal-mobile-only" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {qrList.map((q: any) => (
+                        {filteredQrList.map((q: any) => (
                           <div key={q.id} className="portal-mobile-card">
                             <div className="portal-mobile-card-top">
                               <div>
@@ -3679,11 +3985,38 @@ _Prepared automatically by REDDOX Church Management System._`;
                         <span>Register Visitor</span>
                       </button>
                     </form>
+
+                    {lastSubmittedVisitor && (
+                      <div className="portal-vis-post-submit">
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--tx)", marginBottom: 6 }}>
+                          {lastSubmittedVisitor.n} recorded — reach out now:
+                        </div>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleSendWelcome(lastSubmittedVisitor)}
+                            className="portal-btn sm portal-wa-btn"
+                          >
+                            <SvgIcon name="msg" />
+                            <span>WhatsApp Welcome</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSendFiveDayFollowUp(lastSubmittedVisitor)}
+                            className="portal-btn sm"
+                            style={{ borderColor: "var(--bl)", color: "var(--bl)" }}
+                          >
+                            <SvgIcon name="clock" />
+                            <span>Follow-Up (5 Days)</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Right Column: Registered Visitors List */}
                   <div className="portal-cd" style={{ padding: "16px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
                       <div>
                         <h4 style={{ margin: 0, fontSize: 14 }}>
                           Visitors Welcomed ({visitorCount})
@@ -3692,11 +4025,28 @@ _Prepared automatically by REDDOX Church Management System._`;
                           Recorded for {currentSession.d}.
                         </p>
                       </div>
+                      <div className="portal-att-search-box compact">
+                        <input
+                          type="text"
+                          placeholder="Search visitor name..."
+                          value={visSearch}
+                          onChange={(e) => setVisSearch(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="portal-att-search-submit"
+                          onClick={() => setVisSearch((v) => v.trim())}
+                          title="Search visitors"
+                          aria-label="Search visitors"
+                        >
+                          <SvgIcon name="search" />
+                        </button>
+                      </div>
                     </div>
 
-                    {visitorList.length > 0 ? (
+                    {filteredVisitorList.length > 0 ? (
                       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {visitorList.map((vis: any) => (
+                        {filteredVisitorList.map((vis: any) => (
                           <div key={vis.id} className="portal-vis-card">
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                               <span
@@ -3738,15 +4088,25 @@ _Prepared automatically by REDDOX Church Management System._`;
                               </div>
                             </div>
 
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                               <button
                                 type="button"
                                 onClick={() => handleSendWelcome(vis)}
-                                className="portal-btn sm"
-                                style={{ color: "#059669", borderColor: "rgba(5, 150, 105, 0.3)", padding: "4px 8px", fontSize: 11.5 }}
+                                className="portal-btn sm portal-wa-btn"
+                                style={{ padding: "4px 8px", fontSize: 11.5 }}
                               >
                                 <SvgIcon name="msg" />
                                 <span>WhatsApp Welcome</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSendFiveDayFollowUp(vis)}
+                                className="portal-btn sm"
+                                style={{ borderColor: "rgba(109, 42, 60, 0.3)", color: "var(--bl)", padding: "4px 8px", fontSize: 11.5 }}
+                                title="Send 5-day follow-up via WhatsApp"
+                              >
+                                <SvgIcon name="clock" />
+                                <span>Follow-Up (5d)</span>
                               </button>
                               <button
                                 type="button"
@@ -4900,13 +5260,13 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       /* =====================================================================
          VIEW 6: VISITORS & GUESTS
          ===================================================================== */
-      function VisitorsView({visitors, onRecordVisitor, onStatusChange}: any) {
+      function VisitorsView({visitors, churchName = "Church", onRecordVisitor, onStatusChange, onFollowUp}: any) {
   return (
       <>
         <div className="portal-hd">
           <div>
             <h1>First-Timers &amp; Visitors</h1>
-            <p>{visitors.length} guests recorded</p>
+            <p>{visitors.length} guests recorded &bull; {churchName}</p>
           </div>
           <div className="portal-acts">
             <button onClick={onRecordVisitor} className="portal-btn p">
@@ -4928,6 +5288,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                     <th>Assigned To</th>
                     <th>Status</th>
                     <th>Notes</th>
+                    <th style={{ textAlign: "right" }}>Follow-Up (5 Days)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4936,7 +5297,10 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                       <td>
                         <div className="portal-nm">
                           <span className="portal-a">{getInitials(v.n)}</span>
-                          <strong>{v.n}</strong>
+                          <div>
+                            <strong>{v.n}</strong>
+                            {v.ph && <small style={{ display: "block", color: "var(--mu)" }}>{v.ph}</small>}
+                          </div>
                         </div>
                       </td>
                       <td>{v.d}</td>
@@ -4954,6 +5318,16 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                         </select>
                       </td>
                       <td style={{ color: "var(--mu)" }}>{v.nt || "—"}</td>
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          type="button"
+                          onClick={() => onFollowUp?.(v)}
+                          className="portal-btn sm portal-wa-btn"
+                        >
+                          <SvgIcon name="clock" />
+                          <span>{v.followUpSent ? "Followed up" : "Follow-Up (5d)"}</span>
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -4974,7 +5348,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                   {v.nt && (
                     <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--mu)" }}>{v.nt}</p>
                   )}
-                  <div style={{ marginTop: 10 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
                     <select
                       value={v.s}
                       onChange={(e) => onStatusChange(v.id, e.target.value)}
@@ -4986,6 +5360,15 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      onClick={() => onFollowUp?.(v)}
+                      className="portal-btn sm portal-wa-btn"
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      <SvgIcon name="clock" />
+                      <span>{v.followUpSent ? "Follow-Up Sent (Send Again)" : "Send 5-Day WhatsApp Follow-Up"}</span>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -4997,7 +5380,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               <SvgIcon name="uplus" />
             </div>
             <h3>No visitors recorded</h3>
-            <p>Track guests and assign pastoral follow-up.</p>
+            <p>Track guests and assign 5-day pastoral follow-up.</p>
             <button onClick={onRecordVisitor} className="portal-btn p">
               Record visitor
             </button>
@@ -5012,12 +5395,14 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
          VIEW 7: SERMONS & MEDIA
          ===================================================================== */
       function SermonsView({sermons, onAddSermon, onRemoveSermon}: any) {
+        const [readingSermon, setReadingSermon] = useState<any | null>(null);
+
   return (
       <>
         <div className="portal-hd">
           <div>
             <h1>Sermons &amp; Media</h1>
-            <p>Message library, sermon outlines, and audio/video links</p>
+            <p>Message library with audio/video links, PDF outlines, and written sermon notes</p>
           </div>
           <div className="portal-acts">
             <button onClick={onAddSermon} className="portal-btn p">
@@ -5033,28 +5418,46 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
             <div key={idx} className="portal-li portal-sermon-row">
               <div className="portal-sermon-main">
                 <span className="portal-a">
-                  <SvgIcon name="mic" />
+                  <SvgIcon name={s.pdfData ? "file" : s.text ? "book" : "mic"} />
                 </span>
                 <p>
                   <strong>{s.t}</strong>
                   <br />
                   <small>
-                    {s.sp} · {s.d}
-                    {s.l ? (
+                    {s.sp} &middot; {s.d}
+                    {s.l && (
                       <>
                         {" "}
-                        ·{" "}
+                        &middot;{" "}
                         <a href={s.l} target="_blank" rel="noopener noreferrer">
                           Watch / Listen &rarr;
                         </a>
                       </>
-                    ) : (
-                      " · Audio recorded"
                     )}
+                    {s.pdfData && (
+                      <>
+                        {" "}
+                        &middot;{" "}
+                        <a href={s.pdfData} download={s.pdfName || "sermon.pdf"}>
+                          Download PDF ({s.pdfName || "Outline"})
+                        </a>
+                      </>
+                    )}
+                    {s.text && !s.l && !s.pdfData && " · Written Sermon Notes"}
                   </small>
                 </p>
               </div>
               <div className="portal-sermon-actions">
+                {s.text && (
+                  <button
+                    type="button"
+                    onClick={() => setReadingSermon(s)}
+                    className="portal-btn sm"
+                  >
+                    <SvgIcon name="book" />
+                    <span>Read notes</span>
+                  </button>
+                )}
                 <span
                   className={`portal-pill ${s.v === "Public" ? "ok" : s.v === "Hidden" ? "no" : ""
                     }`}
@@ -5073,13 +5476,37 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               <SvgIcon name="mic" />
             </div>
             <h3>No sermons added</h3>
-            <p>Upload sermon outlines, audio recordings, and video links.</p>
+            <p>Add recording links, upload sermon PDFs, or paste written sermon notes.</p>
             <button onClick={onAddSermon} className="portal-btn p">
               Add sermon
             </button>
           </div>
         )}
       </div>
+
+      {readingSermon && (
+        <div className="portal-mo" onClick={() => setReadingSermon(null)}>
+          <div className="portal-md" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 620, maxHeight: "86vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 19 }}>{readingSermon.t}</h2>
+                <small style={{ color: "var(--mu)" }}>{readingSermon.sp} &middot; {readingSermon.d}</small>
+              </div>
+              <button type="button" onClick={() => setReadingSermon(null)} className="portal-srch-clear" style={{ position: "static", transform: "none" }} aria-label="Close">
+                <SvgIcon name="x" />
+              </button>
+            </div>
+            <div style={{ whiteSpace: "pre-wrap", fontSize: 13.5, lineHeight: 1.65, color: "var(--tx)", background: "#fffaf2", padding: "14px 16px", borderRadius: 12, border: "1px solid var(--bd)" }}>
+              {readingSermon.text}
+            </div>
+            <div className="portal-mf" style={{ marginTop: 14 }}>
+              <button type="button" className="portal-btn p" onClick={() => setReadingSermon(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       </>
       );
 }
@@ -5181,23 +5608,26 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
 
         const handleDownloadReportCSV = () => {
           const lines: string[][] = [
-            ["REDDOX EXECUTIVE MINISTRY REPORT", churchName, new Date().toLocaleDateString()],
+            ["EXECUTIVE MINISTRY REPORT", churchName, `Generated: ${new Date().toLocaleDateString()}`],
             [],
-            ["KEY METRICS"],
-            ["Total Members", String(memberCount)],
-            ["Active Members", String(activeCount)],
-            ["Average Service Attendance", `${avgAttendance}% (${avgHeadcount} worshippers)`],
-            ["First-Time Visitors", `${visitors.length} (${visitorRate}% followed up)`],
-            ["Events Recorded", String(events.length)],
-            ["Total Giving", formatNaira(totalGiving)],
-            ["Total Expenses", formatNaira(totalExpenses)],
-            ["Net Ministry Balance", formatNaira(netBalance)],
+            ["1. CONGREGATION & OPERATIONS SUMMARY"],
+            ["Metric", "Value", "Details"],
+            ["Total Registered Members", String(memberCount), `${activeCount} active members`],
+            ["Ministry Departments", String(deptBreakdown.length), deptBreakdown.map((d) => `${d.dept} (${d.count})`).join("; ") || "None"],
+            ["Average Service Attendance", `${avgAttendance}%`, `${avgHeadcount} average worshippers per service`],
+            ["First-Time Visitors", String(visitors.length), `${contactedOrJoinedVisitors} followed up (${visitorRate}%)`],
+            ["Events Recorded", String(events.length), "Church calendar & fellowship events"],
+            ["Total Giving Income", formatNaira(totalGiving), `${giving.length} recorded contributions`],
+            ["Total Parish Expenses", formatNaira(totalExpenses), `${expenses.length} recorded expense items`],
+            ["Net Stewardship Balance", formatNaira(netBalance), netBalance >= 0 ? "Surplus" : "Deficit"],
             [],
-            ["SERVICE ATTENDANCE BREAKDOWN"],
-            ["Service", "Date", "Manual", "QR Check-In", "Visitors", "Total", "Turnout %"],
+            ["2. SERVICE-BY-SERVICE ATTENDANCE LEDGER"],
+            ["Service Title", "Category", "Date", "Minister", "Manual Roster", "QR Scans", "Visitors", "Total Worshippers", "Turnout %"],
             ...sessionRows.map((s: any) => [
               s.title,
+              s.category,
               s.date,
+              s.preacher,
               String(s.manual),
               String(s.qr),
               String(s.vis),
@@ -5205,20 +5635,36 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               `${s.pct}%`,
             ]),
             [],
-            ["DEPARTMENT BREAKDOWN"],
-            ["Department", "Members", "Share %"],
+            ["3. DEPARTMENT MEMBERSHIP BREAKDOWN"],
+            ["Department", "Members", "Percentage of Congregation"],
             ...deptBreakdown.map((d) => [d.dept, String(d.count), `${d.pct}%`]),
+            [],
+            ["4. STEWARDSHIP & GIVING BY CATEGORY"],
+            ["Category", "Total Amount", "Share %"],
+            ...givingByType.map((g) => [g.category, formatNaira(g.amount), `${g.pct}%`]),
+            [],
+            ["5. DETAILED GIVING LEDGER"],
+            ["Date", "Category", "Amount"],
+            ...giving.map((g: any) => [g.w || "Recorded", g.t || g.c || "Offering", formatNaira(Number(g.a) || 0)]),
+            [],
+            ["6. DETAILED EXPENSE LEDGER"],
+            ["Date", "Description", "Category", "Amount"],
+            ...expenses.map((ex: any) => [ex.w || "Recorded", ex.d || "Ministry Expense", ex.c || "General", formatNaira(Number(ex.a) || 0)]),
+            [],
+            ["7. FIRST-TIME VISITORS & FOLLOW-UP LEDGER"],
+            ["Visitor Name", "Visit Date", "Assigned Worker", "Status", "Notes"],
+            ...visitors.map((v: any) => [v.n || "Guest", v.d || "Today", v.w || "Unassigned", v.s || "New", v.nt || ""]),
           ];
           const csv =
             "data:text/csv;charset=utf-8," +
             lines.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
           const a = document.createElement("a");
           a.href = encodeURI(csv);
-          a.download = `${churchName.toLowerCase().replace(/[^a-z0-9]/g, "_")}_executive_report.csv`;
+          a.download = `${churchName.toLowerCase().replace(/[^a-z0-9]/g, "_")}_detailed_report.csv`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
-          onExport?.("Executive summary report downloaded as CSV.");
+          onExport?.("Detailed ministry report downloaded as CSV.");
         };
 
         const chartSessions = [...sessionRows].reverse();
@@ -6027,13 +6473,22 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
 function SettingsView({
   church,
   activity,
+  initialSection = null,
+  onClearInitialSection,
   onSaveProfile,
   onExportData,
   showToast,
 }: any) {
   const [settingsSection, setSettingsSection] = useState<
-    null | "profile" | "account" | "branches" | "data"
-  >(null);
+    null | "profile" | "account" | "branches" | "data" | "guide" | "support"
+  >(initialSection || null);
+
+  useEffect(() => {
+    if (initialSection) {
+      setSettingsSection(initialSection);
+      onClearInitialSection?.();
+    }
+  }, [initialSection, onClearInitialSection]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
       // Logo state
@@ -6232,11 +6687,13 @@ function SettingsView({
         const pwStrength = calculatePwStrength(pwData.nw);
         const STRENGTH_COLORS = ["#bdc1c6", "#b3261e", "#d9902f", "#b8862d", "#6d2a3c"];
 
-  const SECTION_LABELS: Record<"profile" | "account" | "branches" | "data", string> = {
+  const SECTION_LABELS: Record<"profile" | "account" | "branches" | "data" | "guide" | "support", string> = {
     profile: "Church profile",
     account: "Account & Security",
     branches: "Branches",
     data: "Audit & data",
+    guide: "User Guide & Documentation",
+    support: "Help & Support",
   };
 
   return (
@@ -6317,6 +6774,40 @@ function SettingsView({
                 <span className="portal-setting-text">
                   <b>Audit &amp; data</b>
                   <span>Activity log and data export</span>
+                </span>
+                <span className="portal-setting-arrow">
+                  <SvgIcon name="arrowRight" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="portal-setting-bar"
+                onClick={() => setSettingsSection("guide")}
+              >
+                <span className="portal-setting-icon">
+                  <SvgIcon name="book" />
+                </span>
+                <span className="portal-setting-text">
+                  <b>User Guide &amp; Documentation</b>
+                  <span>Step-by-step walkthrough of every section</span>
+                </span>
+                <span className="portal-setting-arrow">
+                  <SvgIcon name="arrowRight" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="portal-setting-bar"
+                onClick={() => setSettingsSection("support")}
+              >
+                <span className="portal-setting-icon">
+                  <SvgIcon name="help" />
+                </span>
+                <span className="portal-setting-text">
+                  <b>Help &amp; Support</b>
+                  <span>Contact REDDOX support team on WhatsApp</span>
                 </span>
                 <span className="portal-setting-arrow">
                   <SvgIcon name="arrowRight" />
@@ -6582,6 +7073,124 @@ function SettingsView({
                     <SvgIcon name="trash" />
                     <span>Delete church workspace</span>
                   </button>
+                </div>
+              </div>
+            )}
+
+            {settingsSection === "guide" && (
+              <div className="portal-setting-subcard">
+                <div style={{ marginBottom: 4 }}>
+                  <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>Complete Church Portal Guide</h3>
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--mu)", lineHeight: 1.5 }}>
+                    Everything you need to navigate, configure, and run your ministry operations on REDDOX.
+                  </p>
+                </div>
+
+                <div className="portal-guide-list">
+                  {[
+                    {
+                      title: "1. Dashboard Overview",
+                      desc: "Your live command center displaying congregation size, Sunday attendance turnout %, total giving, first-timer status, attendance trends, and recent ministry actions. Click + Add Member or Take Attendance directly from the top buttons.",
+                    },
+                    {
+                      title: "2. Members Directory & Bulk PDF/Image Import",
+                      desc: "Use the left navigation bar to open Members. Click + Add Member to either type one member manually or switch to Upload PDF / Image to scan and import large member lists straight into your church directory.",
+                    },
+                    {
+                      title: "3. Attendance, Name Search & Live QR Check-In",
+                      desc: "Open Attendance, choose your service category or click + New session, then track across Manual Roster (use the search box & search button to find names quickly), Entrance QR Scanner (generate/copy the live non-localhost link or scan via camera), First-Time Visitors, and Automated Reports.",
+                    },
+                    {
+                      title: "4. Events & WhatsApp Invitations",
+                      desc: "Schedule Sunday services, vigils, or fellowships with capacity tracking and attendee registration. Click Share Invite on any event card to copy or send formatted invitations directly to WhatsApp groups.",
+                    },
+                    {
+                      title: "5. Finances, Giving & Expenses",
+                      desc: "Switch between Giving, Expenses, and Statement tabs to record tithes, offerings, building funds, or expenses. Large figures scale automatically inside cards, and payment vouchers can be viewed under Receipt.",
+                    },
+                    {
+                      title: "6. Visitors & 5-Day Follow-Up",
+                      desc: "Every first-time guest can be welcomed immediately on WhatsApp right after submission and followed up again with the Follow-Up (5 Days) WhatsApp button from Attendance or the Visitors section.",
+                    },
+                    {
+                      title: "7. Sermons & Media (Links, PDF & Text)",
+                      desc: "Click + Add sermon and choose Media Link (YouTube/Audio), Upload PDF (sermon outline), or Paste Text (typed sermon notes/transcripts) so members and leaders can read notes or download outlines.",
+                    },
+                    {
+                      title: "8. Reports & Analytics Downloads",
+                      desc: "Filter by Last 6 Services or All Services, inspect ministry department bars and financial stewardship balance, and click Export CSV for a full multi-section report or Print for physical board meetings.",
+                    },
+                    {
+                      title: "9. Staff Invites & Dedicated Role Workspaces",
+                      desc: "As General Admin, open Staff & Roles and invite ushers, treasurers, media leads, or pastors via WhatsApp. Invited members create an account on their first click and enter a dedicated workspace scoped strictly to their assigned sections.",
+                    },
+                    {
+                      title: "10. Notifications & Settings",
+                      desc: "Use Notifications to filter unread alerts and adjust pastoral alert toggles. Inside Settings, update your church profile, security, branches, view this User Guide anytime, or chat with Help & Support.",
+                    },
+                  ].map((item) => (
+                    <div key={item.title} className="portal-guide-card">
+                      <h4>{item.title}</h4>
+                      <p>{item.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {settingsSection === "support" && (
+              <div className="portal-setting-subcard">
+                <div className="portal-support-hero">
+                  <div className="portal-support-badge">
+                    <SvgIcon name="help" />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: "0 0 4px", fontSize: 16.5 }}>REDDOX Support Desk</h3>
+                    <p style={{ margin: 0, fontSize: 13, color: "var(--mu)", lineHeight: 1.5 }}>
+                      Need help onboarding members, configuring attendance QR links, or inviting leaders? Message our support team directly on WhatsApp.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="portal-support-number-box">
+                  <div>
+                    <small style={{ color: "var(--mu)", fontWeight: 700, textTransform: "uppercase", fontSize: 11 }}>Official WhatsApp Support</small>
+                    <strong style={{ display: "block", fontSize: 18, color: "var(--tx)", marginTop: 2 }}>
+                      +234 703 321 6914
+                    </strong>
+                  </div>
+                  <a
+                    href={`https://wa.me/2347033216914?text=${encodeURIComponent(`Hello REDDOX Support, I need assistance with ${profileData.churchName}'s church portal.`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="portal-btn p portal-wa-primary"
+                  >
+                    <SvgIcon name="send" />
+                    <span>Chat on WhatsApp</span>
+                  </a>
+                </div>
+
+                <div>
+                  <h4 style={{ margin: "0 0 10px", fontSize: 13.5, color: "var(--tx)" }}>Quick Support Topics</h4>
+                  <div className="portal-support-topics">
+                    {[
+                      "Help setting up Live QR Attendance",
+                      "Assistance importing member PDF list",
+                      "Questions on Staff Roles & Invites",
+                      "Report download or Financial ledger help",
+                    ].map((topic) => (
+                      <a
+                        key={topic}
+                        href={`https://wa.me/2347033216914?text=${encodeURIComponent(`Hello REDDOX Support (${profileData.churchName}): ${topic}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="portal-support-topic-btn"
+                      >
+                        <span>{topic}</span>
+                        <SvgIcon name="arrowRight" />
+                      </a>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -8347,92 +8956,179 @@ function SettingsView({
                                 /* =====================================================================
                                    MODAL 8: ADD SERMON
                                    ===================================================================== */
-                                function AddSermonModal({onClose, onSave}: any) {
+function AddSermonModal({onClose, onSave}: any) {
   const [title, setTitle] = useState("");
-                                const [speaker, setSpeaker] = useState("Pastor Adewale");
-                                const [link, setLink] = useState("");
-                                const [visibility, setVisibility] = useState("Public");
-                                const [error, setError] = useState("");
+  const [speaker, setSpeaker] = useState("Pastor Adewale");
+  const [contentMode, setContentMode] = useState<"link" | "pdf" | "text">("link");
+  const [link, setLink] = useState("");
+  const [pdfName, setPdfName] = useState("");
+  const [pdfData, setPdfData] = useState("");
+  const [sermonText, setSermonText] = useState("");
+  const [visibility, setVisibility] = useState("Public");
+  const [error, setError] = useState("");
+
+  const handlePdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setError("PDF or document must be under 4 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setPdfData(String(ev.target?.result || ""));
+      setPdfName(file.name);
+      setError("");
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
-                                  e.preventDefault();
-                                if (!title.trim()) {
-                                  setError("Please enter the sermon title.");
-                                return;
+    e.preventDefault();
+    if (!title.trim()) {
+      setError("Please enter the sermon title.");
+      return;
     }
-                                onSave({
-                                  t: title.trim(),
-                                sp: speaker.trim() || "Pastor",
-                                d: "Today",
-                                l: link.trim(),
-                                v: visibility,
+    onSave({
+      t: title.trim(),
+      sp: speaker.trim() || "Pastor",
+      d: "Today",
+      l: link.trim(),
+      pdfName: pdfName || undefined,
+      pdfData: pdfData || undefined,
+      text: sermonText.trim() || undefined,
+      v: visibility,
     });
   };
 
-                                return (
-                                <div className="portal-mo" onClick={onClose}>
-                                  <form
-                                    className="portal-md"
-                                    onClick={(e) => e.stopPropagation()}
-                                    onSubmit={handleSubmit}
-                                    noValidate
-                                  >
-                                    <h2>Add message / sermon</h2>
+  return (
+    <div className="portal-mo" onClick={onClose}>
+      <form
+        className="portal-md"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleSubmit}
+        noValidate
+        style={{ maxWidth: 520, maxHeight: "90vh", overflowY: "auto" }}
+      >
+        <h2>Add message / sermon</h2>
 
-                                    <div className={`portal-fi ${error ? "bad" : ""}`}>
-                                      <label>Sermon Title</label>
-                                      <input
-                                        placeholder="e.g. Walking in Supernatural Grace"
-                                        value={title}
-                                        onChange={(e) => {
-                                          setTitle(e.target.value);
-                                          setError("");
-                                        }}
-                                      />
-                                      <div className="er">{error}</div>
-                                    </div>
+        <div className={`portal-fi ${error ? "bad" : ""}`}>
+          <label>Sermon Title *</label>
+          <input
+            placeholder="e.g. Walking in Supernatural Grace"
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setError("");
+            }}
+          />
+          <div className="er">{error}</div>
+        </div>
 
-                                    <div className="portal-fi">
-                                      <label>Preacher / Speaker</label>
-                                      <input
-                                        value={speaker}
-                                        onChange={(e) => setSpeaker(e.target.value)}
-                                      />
-                                    </div>
+        <div className="portal-fi">
+          <label>Preacher / Speaker</label>
+          <input
+            value={speaker}
+            onChange={(e) => setSpeaker(e.target.value)}
+          />
+        </div>
 
-                                    <div className="portal-fi">
-                                      <label>Recording Link (YouTube, Vimeo, Drive, Audio)</label>
-                                      <input
-                                        type="url"
-                                        placeholder="https://..."
-                                        value={link}
-                                        onChange={(e) => setLink(e.target.value)}
-                                      />
-                                    </div>
+        <div className="portal-fi">
+          <label>Sermon Resource Format</label>
+          <div className="portal-rep-range" style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
+            <button
+              type="button"
+              className={contentMode === "link" ? "active" : ""}
+              onClick={() => setContentMode("link")}
+            >
+              Media Link
+            </button>
+            <button
+              type="button"
+              className={contentMode === "pdf" ? "active" : ""}
+              onClick={() => setContentMode("pdf")}
+            >
+              Upload PDF
+            </button>
+            <button
+              type="button"
+              className={contentMode === "text" ? "active" : ""}
+              onClick={() => setContentMode("text")}
+            >
+              Paste Text
+            </button>
+          </div>
+        </div>
 
-                                    <div className="portal-fi">
-                                      <label>Visibility</label>
-                                      <select
-                                        value={visibility}
-                                        onChange={(e) => setVisibility(e.target.value)}
-                                      >
-                                        <option>Public</option>
-                                        <option>Members</option>
-                                        <option>Hidden</option>
-                                      </select>
-                                    </div>
+        {contentMode === "link" && (
+          <div className="portal-fi">
+            <label>Recording Link (YouTube, Vimeo, Drive, Audio — Optional)</label>
+            <input
+              type="url"
+              placeholder="https://..."
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
+          </div>
+        )}
 
-                                    <div className="portal-mf">
-                                      <button type="button" onClick={onClose} className="portal-btn">
-                                        Cancel
-                                      </button>
-                                      <button type="submit" className="portal-btn p">
-                                        Add sermon
-                                      </button>
-                                    </div>
-                                  </form>
-                                </div>
-                                );
+        {contentMode === "pdf" && (
+          <div className="portal-fi">
+            <label>Upload Sermon PDF / Outline</label>
+            <label className="portal-btn sm" style={{ width: "fit-content", cursor: "pointer" }}>
+              <SvgIcon name="upload" />
+              <span>{pdfName ? `Selected: ${pdfName}` : "Choose PDF / File"}</span>
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.txt,application/pdf"
+                onChange={handlePdfUpload}
+                style={{ display: "none" }}
+              />
+            </label>
+            {pdfName && (
+              <small style={{ display: "block", color: "var(--ok)", marginTop: 6, fontWeight: 600 }}>
+                Ready to attach: {pdfName}
+              </small>
+            )}
+          </div>
+        )}
+
+        {contentMode === "text" && (
+          <div className="portal-fi">
+            <label>Paste Sermon Outline or Notes</label>
+            <textarea
+              rows={6}
+              placeholder="Paste scripture references, key points, or full message transcript..."
+              value={sermonText}
+              onChange={(e) => setSermonText(e.target.value)}
+              style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bd)", fontSize: 13 }}
+            />
+          </div>
+        )}
+
+        <div className="portal-fi">
+          <label>Visibility</label>
+          <select
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value)}
+          >
+            <option>Public</option>
+            <option>Members</option>
+            <option>Hidden</option>
+          </select>
+        </div>
+
+        <div className="portal-mf">
+          <button type="button" onClick={onClose} className="portal-btn">
+            Cancel
+          </button>
+          <button type="submit" className="portal-btn p">
+            Add sermon
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 }
 
 /* =====================================================================
@@ -8730,6 +9426,7 @@ function InviteAccountOnboarding({
     role: string;
     churchName: string;
     allowedViews: string[];
+    isNewAccount?: boolean;
   }) => void;
 }) {
   const [mode, setMode] = useState<"signup" | "signin">(invite.existingAccount ? "signin" : "signup");
@@ -8797,6 +9494,7 @@ function InviteAccountOnboarding({
       role: invite.role,
       churchName: invite.churchName,
       allowedViews: invite.allowedViews,
+      isNewAccount: true,
     });
   };
 
@@ -9044,6 +9742,125 @@ function InviteAccountOnboarding({
             </button>
           </form>
         )}
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   PORTAL SKELETON LOADER (POST-LOGIN / SIGNUP HYDRATION TRANSITION)
+   ===================================================================== */
+function PortalDashboardSkeleton() {
+  return (
+    <div className="portal-root" suppressHydrationWarning>
+      <div className="portal-glow">
+        <i />
+        <i />
+      </div>
+      <div className="portal-app">
+        <aside className="portal-sb">
+          <div className="portal-skel portal-skel-logo" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 18 }}>
+            {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+              <div key={i} className="portal-skel portal-skel-nav" />
+            ))}
+          </div>
+        </aside>
+        <main className="portal-main">
+          <div className="portal-tb" style={{ justifyContent: "space-between", gap: 14 }}>
+            <div className="portal-skel" style={{ width: 170, height: 36, borderRadius: 12 }} />
+            <div className="portal-skel" style={{ flex: 1, maxWidth: 320, height: 36, borderRadius: 99 }} />
+            <div className="portal-skel" style={{ width: 140, height: 36, borderRadius: 12 }} />
+          </div>
+          <div className="portal-vw">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
+              <div>
+                <div className="portal-skel" style={{ width: 240, height: 28, borderRadius: 8, marginBottom: 8 }} />
+                <div className="portal-skel" style={{ width: 190, height: 14, borderRadius: 6 }} />
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <div className="portal-skel" style={{ width: 125, height: 40, borderRadius: 12 }} />
+                <div className="portal-skel" style={{ width: 135, height: 40, borderRadius: 12 }} />
+              </div>
+            </div>
+            <div className="portal-gs">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="portal-cd portal-st">
+                  <div className="portal-skel" style={{ width: 38, height: 38, borderRadius: 10, marginBottom: 10 }} />
+                  <div className="portal-skel" style={{ width: 90, height: 12, borderRadius: 6, marginBottom: 8 }} />
+                  <div className="portal-skel" style={{ width: 120, height: 28, borderRadius: 8 }} />
+                </div>
+              ))}
+            </div>
+            <div className="portal-g2" style={{ marginTop: 18 }}>
+              <div className="portal-cd" style={{ minHeight: 230 }}>
+                <div className="portal-skel" style={{ width: 180, height: 18, borderRadius: 6, marginBottom: 18 }} />
+                <div style={{ display: "flex", alignItems: "flex-end", gap: 12, height: 150 }}>
+                  {[55, 72, 48, 86, 65, 92].map((h, i) => (
+                    <div key={i} className="portal-skel" style={{ flex: 1, height: `${h}%`, borderRadius: "8px 8px 3px 3px" }} />
+                  ))}
+                </div>
+              </div>
+              <div className="portal-cd" style={{ minHeight: 230 }}>
+                <div className="portal-skel" style={{ width: 160, height: 18, borderRadius: 6, marginBottom: 18 }} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="portal-skel" style={{ width: "100%", height: 34, borderRadius: 10 }} />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   FIRST-TIME SIGNUP WELCOME POPUP NAVIGATING TO THE USER GUIDE
+   ===================================================================== */
+function WelcomeGuideModal({
+  churchName,
+  canOpenSettingsGuide,
+  onOpenGuide,
+  onCancel,
+}: {
+  churchName: string;
+  canOpenSettingsGuide: boolean;
+  onOpenGuide: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="portal-mo" onClick={onCancel}>
+      <div className="portal-md" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <div style={{ width: 44, height: 44, borderRadius: 12, background: "rgba(109, 42, 60, 0.1)", color: "var(--bl)", display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <SvgIcon name="book" />
+          </div>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 18.5 }}>Welcome to {churchName}</h2>
+            <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--mu)" }}>
+              First-time workspace setup &amp; navigation guide
+            </p>
+          </div>
+        </div>
+
+        <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "var(--tx)", margin: "0 0 14px" }}>
+          Everything is ready for your ministry! Would you like to open the written <strong>User Guide</strong> inside Settings to walk through Members, Live QR Attendance, Visitors, Sermons, Finances, Reports, and Staff Invites?
+        </p>
+
+        <div className="portal-mf" style={{ gap: 8, flexWrap: "wrap" }}>
+          <button type="button" onClick={onCancel} className="portal-btn">
+            Cancel (I can navigate myself)
+          </button>
+          {canOpenSettingsGuide && (
+            <button type="button" onClick={onOpenGuide} className="portal-btn p">
+              <SvgIcon name="book" />
+              <span>Open User Guide</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

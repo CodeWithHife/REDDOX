@@ -11,45 +11,45 @@ interface FAQItem {
 const FAQ_ITEMS: FAQItem[] = [
   {
     id: "fq-1",
-    question: "Is it free to start?",
+    question: "Is REDDOX free to use for our church?",
     answer:
-      "Yes. The Starter plan is completely free for up to 50 members and needs no credit card. You can start welcoming first-timers and logging Sunday attendance right away without any upfront commitment.",
+      "Yes. Every core feature — member management, PDF/image roster import, live QR attendance check-in, visitor follow-up, finances, sermon library, reports, and staff role invitations — is completely free with no member limits or card required.",
   },
   {
     id: "fq-2",
-    question: "Can members log in too?",
+    question: "How does live QR entrance attendance work?",
     answer:
-      "Yes. Members get their own dashboard to see events, RSVP to services, and view their personal tithe & giving history.",
+      "Generate a live entrance QR code right from your Attendance tab. Worshippers scan it with any phone camera, fill out a quick church check-in form with the REDDOX logo, and appear immediately inside your dashboard attendance feed.",
   },
   {
     id: "fq-3",
-    question: "Is our members' data safe?",
+    question: "How do staff and department leader invitations work?",
     answer:
-      "Data is encrypted and access is strictly role-based, so people only see what they are allowed to. Financial records are only visible to authorized pastors and administrators.",
+      "General Admins can invite ushers, treasurers, media leads, or pastors via a personalized WhatsApp invite link. On their first visit, the invited worker creates an account and lands inside their dedicated role-scoped workspace—only seeing the sections assigned to them.",
   },
   {
     id: "fq-4",
-    question: "Does it work on phones?",
+    question: "Can we import an existing church member list quickly?",
     answer:
-      "Yes. It works smoothly on any phone, tablet, or computer with zero installation required. Ushers can check in members directly from mobile browsers.",
+      "Yes. Inside the Members directory, upload a PDF or photo of your church register or spreadsheet and REDDOX detects and imports the member names, departments, and phone numbers cleanly into your dashboard.",
   },
   {
     id: "fq-5",
-    question: "Can we cancel anytime?",
+    question: "How do we follow up with first-time visitors?",
     answer:
-      "Yes. There are no contracts, and you can export your complete member and giving records whenever you want before you leave.",
+      "When you record a first-time guest in Attendance or Visitors, you can immediately send a personalized WhatsApp welcome message and trigger a 5-day follow-up reminder so no newcomer slips through the cracks.",
   },
   {
     id: "fq-6",
-    question: "How does Sunday attendance tracking work?",
+    question: "Can we upload sermons without a YouTube or audio link?",
     answer:
-      "Ushers can check in congregants in under 3 seconds per person using quick name search or family check-in, with instant live headcount sync directly to the pastor's phone.",
+      "Yes. Alongside video/audio links, pastors and media teams can upload sermon PDF outlines or paste written sermon notes directly into the Sermons & Media library.",
   },
   {
     id: "fq-7",
-    question: "Can we record online transfers, cash, and POS offerings?",
+    question: "Does REDDOX work on mobile phones and include support?",
     answer:
-      "Yes. You can record direct bank transfers, cash envelopes, USSD, and POS offerings in one place, with automated digital receipts and transparent ministry breakdowns.",
+      "Yes. Every dashboard section is built to work cleanly on phones, tablets, and desktops. You also get an interactive User Guide inside Settings and direct WhatsApp support whenever your team needs help.",
   },
 ];
 

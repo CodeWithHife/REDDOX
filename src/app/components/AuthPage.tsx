@@ -135,18 +135,54 @@ export default function AuthPage() {
     setIsLoading(true);
 
     setTimeout(() => {
-      const isPastor =
-        signinEmail.toLowerCase().includes("pastor") ||
-        signinEmail.toLowerCase().includes("admin");
+      const normalizedEmail = signinEmail.trim().toLowerCase();
 
-      loginAs(isPastor ? "admin" : "member");
+      if (typeof window !== "undefined") {
+        // Check if signing in as a registered invited staff worker
+        let staffAccounts: any[] = [];
+        try {
+          const raw = localStorage.getItem("reddox_staff_accounts");
+          if (raw) staffAccounts = JSON.parse(raw);
+        } catch { }
+
+        const matchedStaff = staffAccounts.find(
+          (acc: any) =>
+            acc.email?.toLowerCase() === normalizedEmail &&
+            acc.password === signinPassword
+        );
+
+        localStorage.setItem("reddox_portal_boot", "1");
+
+        if (matchedStaff && matchedStaff.role) {
+          const isAdminRole =
+            matchedStaff.role.toLowerCase() === "administrator" ||
+            matchedStaff.role.toLowerCase() === "admin" ||
+            matchedStaff.role.toLowerCase() === "general admin";
+
+          const sessionObj = {
+            name: matchedStaff.name || normalizedEmail.split("@")[0],
+            role: matchedStaff.role,
+            email: matchedStaff.email,
+            churchName: matchedStaff.churchName || "Grace Chapel",
+            allowedViews: Array.isArray(matchedStaff.allowedViews)
+              ? matchedStaff.allowedViews
+              : ["attendance", "notifications"],
+            isPreview: false,
+          };
+          localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
+          loginAs(isAdminRole ? "admin" : "member");
+        } else {
+          // General Admin login: clear any stale scoped staff view and open General Admin workspace
+          localStorage.removeItem("reddox_scoped_staff_session");
+          loginAs("admin");
+        }
+      } else {
+        loginAs("admin");
+      }
+
       setIsLoading(false);
-      setDoneState({
-        title: "Welcome Back!",
-        subtitle: "You have signed in successfully. Authentication verified.",
-        accountName: isPastor ? "Pastor Tosin Adewale" : signinEmail || "Church Member",
-      });
-    }, 750);
+      router.push("/portal");
+    }, 550);
   };
 
   // Sign Up Submit

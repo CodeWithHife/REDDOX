@@ -294,6 +294,9 @@ export default function OnboardingPage() {
 
       if (typeof window !== "undefined") {
         localStorage.setItem("reddox_church_profile", JSON.stringify(profile));
+        localStorage.setItem("reddox_portal_boot", "1");
+        localStorage.setItem("reddox_first_signup_guide", "1");
+        localStorage.removeItem("reddox_scoped_staff_session");
         if (!localStorage.getItem("reddox_active_plan")) {
           localStorage.setItem("reddox_active_plan", "starter");
         }
@@ -348,7 +351,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   className="ob-btn p"
-                  onClick={() => router.push("/portal?plan=starter")}
+                  onClick={() => router.push("/portal")}
                 >
                   <span>Go to Dashboard</span>
                   <svg viewBox="0 0 24 24">

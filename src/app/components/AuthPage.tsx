@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { createClient } from "@/utils/supabase/client";
 import "../auth.css";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -66,7 +67,12 @@ export default function AuthPage() {
   // Sync mode with URL hash or query params
   useEffect(() => {
     const qMode = searchParams.get("mode");
+    const qError = searchParams.get("error");
     const hash = window.location.hash;
+
+    if (qError === "verification-failed") {
+      setToastMsg("Email verification failed or the confirmation link has expired. Please sign up again or request a new link.");
+    }
 
     if (qMode === "signup" || hash === "#signup") {
       setMode("signup");
@@ -114,8 +120,8 @@ export default function AuthPage() {
     window.history.replaceState(null, "", `#${newMode}`);
   };
 
-  // Sign In Submit
-  const handleSigninSubmit = (e: React.FormEvent) => {
+  // Sign In Submit (Supabase Email/Password Auth)
+  const handleSigninSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: { email?: string; password?: string } = {};
 
@@ -132,13 +138,35 @@ export default function AuthPage() {
     }
 
     setSigninErrors({});
+    setToastMsg("");
     setIsLoading(true);
 
-    setTimeout(() => {
+    try {
+      const supabase = createClient();
       const normalizedEmail = signinEmail.trim().toLowerCase();
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password: signinPassword,
+      });
+
+      if (error) {
+        setIsLoading(false);
+        const msg = error.message || "Unable to sign in.";
+        if (/not confirmed|confirm your email|email not verified/i.test(msg)) {
+          setSigninErrors({
+            email: "Your email is not verified yet. Please check your inbox and click the confirmation link before logging in.",
+          });
+        } else if (/invalid login credentials|invalid/i.test(msg)) {
+          setSigninErrors({
+            password: "Invalid email or password. Please check your credentials and try again.",
+          });
+        } else {
+          setToastMsg(msg);
+        }
+        return;
+      }
 
       if (typeof window !== "undefined") {
-        // Check if signing in as a registered invited staff worker
         let staffAccounts: any[] = [];
         try {
           const raw = localStorage.getItem("reddox_staff_accounts");
@@ -153,6 +181,18 @@ export default function AuthPage() {
 
         localStorage.setItem("reddox_portal_boot", "1");
 
+        const sbChurch = data.user?.user_metadata?.church_name as string | undefined;
+        if (sbChurch && !localStorage.getItem("reddox_church_profile")) {
+          localStorage.setItem(
+            "reddox_church_profile",
+            JSON.stringify({
+              churchName: sbChurch,
+              pastorName: (data.user?.user_metadata?.full_name as string) || "Church Admin",
+              contactEmail: normalizedEmail,
+            })
+          );
+        }
+
         if (matchedStaff && matchedStaff.role) {
           const isAdminRole =
             matchedStaff.role.toLowerCase() === "administrator" ||
@@ -163,7 +203,7 @@ export default function AuthPage() {
             name: matchedStaff.name || normalizedEmail.split("@")[0],
             role: matchedStaff.role,
             email: matchedStaff.email,
-            churchName: matchedStaff.churchName || "Grace Chapel",
+            churchName: matchedStaff.churchName || sbChurch || "Grace Chapel",
             allowedViews: Array.isArray(matchedStaff.allowedViews)
               ? matchedStaff.allowedViews
               : ["attendance", "notifications"],
@@ -172,7 +212,6 @@ export default function AuthPage() {
           localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
           loginAs(isAdminRole ? "admin" : "member");
         } else {
-          // General Admin login: clear any stale scoped staff view and open General Admin workspace
           localStorage.removeItem("reddox_scoped_staff_session");
           loginAs("admin");
         }
@@ -182,11 +221,14 @@ export default function AuthPage() {
 
       setIsLoading(false);
       router.push("/portal");
-    }, 550);
+    } catch {
+      setIsLoading(false);
+      setToastMsg("Network error while signing in. Please try again.");
+    }
   };
 
-  // Sign Up Submit
-  const handleSignupSubmit = (e: React.FormEvent) => {
+  // Sign Up Submit (Supabase Email Verification Flow)
+  const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: {
       church?: string;
@@ -220,31 +262,77 @@ export default function AuthPage() {
     }
 
     setSignupErrors({});
+    setToastMsg("");
     setIsLoading(true);
 
-    setTimeout(() => {
-      loginAs("admin");
-      setIsLoading(false);
+    try {
+      const supabase = createClient();
+      const trimmedChurch = churchName.trim();
+      const trimmedEmail = signupEmail.trim();
+      const pastorName = "Pastor " + (trimmedChurch.split(" ")[0] || "Admin");
 
-      // Save registered church and pastoral credentials for onboarding
+      const { data, error } = await supabase.auth.signUp({
+        email: trimmedEmail,
+        password: signupPassword,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/confirm`,
+          data: {
+            church_name: trimmedChurch,
+            full_name: pastorName,
+          },
+        },
+      });
+
+      if (error) {
+        setIsLoading(false);
+        const msg = error.message || "Unable to create account.";
+        if (/already registered|already exists/i.test(msg)) {
+          setSignupErrors({ email: "An account with this email already exists. Please sign in instead." });
+        } else {
+          setToastMsg(msg);
+        }
+        return;
+      }
+
       if (typeof window !== "undefined") {
         localStorage.setItem(
           "reddox_pending_signup",
           JSON.stringify({
-            churchName: churchName.trim(),
-            email: signupEmail.trim(),
-            pastorName: "Pastor " + (churchName.trim().split(" ")[0] || "Adewale"),
+            churchName: trimmedChurch,
+            email: trimmedEmail,
+            pastorName,
+          })
+        );
+        localStorage.setItem(
+          "reddox_church_profile",
+          JSON.stringify({
+            churchName: trimmedChurch,
+            pastorName,
+            contactEmail: trimmedEmail,
           })
         );
       }
 
-      // Smoothly transition to 3-step onboarding flow
-      router.push("/onboarding");
-    }, 700);
+      setIsLoading(false);
+
+      if (data.session) {
+        loginAs("admin");
+        router.push("/onboarding");
+      } else {
+        setDoneState({
+          title: "Check your email inbox",
+          subtitle: `We sent a verification link to ${trimmedEmail}. Please click the confirmation link in your email to verify your account before logging in.`,
+          accountName: trimmedChurch,
+        });
+      }
+    } catch {
+      setIsLoading(false);
+      setToastMsg("Network error while creating your account. Please try again.");
+    }
   };
 
   // Forgot Password Submit
-  const handleForgotSubmit = (e: React.FormEvent) => {
+  const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!EMAIL_REGEX.test(forgotEmail.trim())) {
       setForgotError("Please enter a valid registered email address.");
@@ -254,10 +342,21 @@ export default function AuthPage() {
     setForgotError("");
     setIsLoading(true);
 
-    setTimeout(() => {
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim(), {
+        redirectTo: `${window.location.origin}/auth/confirm`,
+      });
       setIsLoading(false);
+      if (error) {
+        setForgotError(error.message || "Could not send recovery email.");
+        return;
+      }
       setForgotSent(true);
-    }, 700);
+    } catch {
+      setIsLoading(false);
+      setForgotError("Network error while sending recovery link.");
+    }
   };
 
   // Password calculations
@@ -501,12 +600,16 @@ export default function AuthPage() {
               <p>{doneState.subtitle}</p>
 
               <div className="fs-done-actions">
-                <Link href="/" className="fs-btn">
-                  <span>Return to Home Page</span>
+                <button
+                  type="button"
+                  onClick={() => switchMode("signin")}
+                  className="fs-btn"
+                >
+                  <span>Go to Sign In</span>
                   <svg className="fs-arr" viewBox="0 0 24 24">
                     <path d="M5 12h14M13 6l6 6-6 6" />
                   </svg>
-                </Link>
+                </button>
                 <button
                   type="button"
                   onClick={() => setDoneState(null)}
@@ -644,6 +747,8 @@ export default function AuthPage() {
               <p className="fs-form-subtitle">
                 Register your church to get started with unified operations.
               </p>
+
+              {toastMsg && <div className="fs-toast">{toastMsg}</div>}
 
               <form onSubmit={handleSignupSubmit} noValidate>
                 {/* Church Name */}

@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { Member, getStoredData, saveToStorage } from "@/lib/churchData";
+import { createClient } from "@/utils/supabase/client";
 
 export type UserRole = "admin" | "member" | null;
 
@@ -64,16 +65,88 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    // Check saved session on client mount
+    const supabase = createClient();
+
+    // Check saved local session + sync active Supabase session on client mount
     if (typeof window !== "undefined") {
       const savedUser = localStorage.getItem("rccg_portal_user");
       if (savedUser) {
-        setUser(JSON.parse(savedUser));
+        try {
+          setUser(JSON.parse(savedUser));
+        } catch {
+          setUser(demoAccounts.member);
+        }
       } else {
-        // Default to member demo for immediate exploration if not logged in
         setUser(demoAccounts.member);
       }
     }
+
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        const sbUser = data?.user;
+        if (!sbUser) return;
+        const metaName =
+          (sbUser.user_metadata?.full_name as string) ||
+          (sbUser.user_metadata?.church_name ? `Pastor ${String(sbUser.user_metadata.church_name).split(" ")[0]}` : "") ||
+          sbUser.email?.split("@")[0] ||
+          "Church Admin";
+        const syncedUser: AuthUser = {
+          id: sbUser.id,
+          name: metaName,
+          email: sbUser.email || "",
+          phone: (sbUser.user_metadata?.phone as string) || "",
+          role: "admin",
+          department: "Pastoral",
+        };
+        setUser(syncedUser);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("rccg_portal_user", JSON.stringify(syncedUser));
+          const churchNameMeta = sbUser.user_metadata?.church_name as string | undefined;
+          if (churchNameMeta && !localStorage.getItem("reddox_church_profile")) {
+            localStorage.setItem(
+              "reddox_church_profile",
+              JSON.stringify({
+                churchName: churchNameMeta,
+                pastorName: metaName,
+                contactEmail: sbUser.email || "",
+              })
+            );
+          }
+        }
+      })
+      .catch(() => { });
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        setUser(null);
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("rccg_portal_user");
+        }
+      } else if (session?.user) {
+        const sbUser = session.user;
+        const metaName =
+          (sbUser.user_metadata?.full_name as string) ||
+          sbUser.email?.split("@")[0] ||
+          "Church Admin";
+        const syncedUser: AuthUser = {
+          id: sbUser.id,
+          name: metaName,
+          email: sbUser.email || "",
+          phone: (sbUser.user_metadata?.phone as string) || "",
+          role: "admin",
+          department: "Pastoral",
+        };
+        setUser(syncedUser);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("rccg_portal_user", JSON.stringify(syncedUser));
+        }
+      }
+    });
+
+    return () => {
+      authSub?.subscription?.unsubscribe();
+    };
   }, []);
 
   const loginAs = (role: "admin" | "member", memberId?: string) => {
@@ -107,9 +180,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    const supabase = createClient();
+    void supabase.auth.signOut().catch(() => { });
     setUser(null);
     if (typeof window !== "undefined") {
       localStorage.removeItem("rccg_portal_user");
+      localStorage.removeItem("reddox_scoped_staff_session");
     }
   };
 

@@ -421,14 +421,27 @@ function getViewLabel(id: string) {
   return NAV_ITEMS.find((n) => n.id === id)?.label || id;
 }
 
-function buildStaffInviteUrl(baseOrigin: string, payload: { name: string; email?: string; role: string; churchName: string; allowedViews: string[] }) {
+function buildStaffInviteUrl(
+  baseOrigin: string,
+  payload: {
+    inviteId?: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    role: string;
+    churchName: string;
+    allowedViews: string[];
+  }
+) {
   const cleanBase = (baseOrigin || "").replace(/\/+$/, "");
   const params = new URLSearchParams();
   params.set("invite", "1");
+  if (payload.inviteId) params.set("inviteId", payload.inviteId);
   params.set("name", payload.name);
   params.set("role", payload.role);
   params.set("church", payload.churchName);
   if (payload.email) params.set("email", payload.email);
+  if (payload.phone) params.set("phone", payload.phone);
   if (!isAdminRoleName(payload.role)) {
     params.set("modules", payload.allowedViews.join(","));
   }
@@ -470,7 +483,7 @@ function formatFileSize(bytes: number) {
 
 export default function ReddoxPortalDashboard() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, updateCurrentUser } = useAuth();
 
   // Navigation & View State
   const [activeView, setActiveView] = useState("dashboard");
@@ -514,6 +527,16 @@ export default function ReddoxPortalDashboard() {
     churchName?: string;
     allowedViews: string[];
     isPreview?: boolean;
+  } | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<{
+    inviteId: string;
+    name: string;
+    email: string;
+    phone: string;
+    role: string;
+    churchName: string;
+    allowedViews: string[];
+    existingAccount: boolean;
   } | null>(null);
 
   // Hydrate data from localStorage on mount
@@ -897,10 +920,14 @@ export default function ReddoxPortalDashboard() {
       const isInvite = urlParams.get("invite") === "1";
 
       if (isInvite) {
+        const invId =
+          urlParams.get("inviteId") ||
+          `${(urlParams.get("church") || "church").toLowerCase()}_${(urlParams.get("role") || "staff").toLowerCase()}_${(urlParams.get("email") || urlParams.get("name") || "member").toLowerCase()}`;
         const invRole = urlParams.get("role") || "Usher";
         const invName = urlParams.get("name") || "Team Member";
         const invEmail = urlParams.get("email") || "";
-        const invChurch = urlParams.get("church") || "";
+        const invPhone = urlParams.get("phone") || "";
+        const invChurch = urlParams.get("church") || "Grace Chapel";
         const rawMods = urlParams.get("modules") || "";
         const parsedMods = rawMods
           ? rawMods.split(",").map((m) => m.trim()).filter((m) => ALL_VIEW_IDS.includes(m))
@@ -910,21 +937,50 @@ export default function ReddoxPortalDashboard() {
           : parsedMods.length > 0
             ? parsedMods
             : getDefaultViewsForRole(invRole);
-        const sessionObj = {
-          name: invName,
-          role: invRole,
-          email: invEmail,
-          churchName: invChurch,
-          allowedViews: allowed,
-          isPreview: false,
-        };
-        setScopedSession(sessionObj);
-        localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
-        if (invChurch) {
-          setChurches((prev) => [{ n: invChurch, r: isAdminRoleName(invRole) ? "Admin" : invRole }, ...prev.slice(1)]);
+
+        let existingAccounts: any[] = [];
+        try {
+          const rawAccounts = localStorage.getItem("reddox_staff_accounts");
+          if (rawAccounts) existingAccounts = JSON.parse(rawAccounts);
+        } catch { }
+
+        const matchedAccount = existingAccounts.find(
+          (acc: any) =>
+            (invId && acc.inviteId === invId) ||
+            (invEmail && acc.email?.toLowerCase() === invEmail.toLowerCase())
+        );
+
+        let activeScoped: any = null;
+        try {
+          const savedScoped = localStorage.getItem("reddox_scoped_staff_session");
+          if (savedScoped) activeScoped = JSON.parse(savedScoped);
+        } catch { }
+
+        if (
+          matchedAccount &&
+          activeScoped &&
+          activeScoped.email?.toLowerCase() === matchedAccount.email?.toLowerCase() &&
+          activeScoped.role === invRole
+        ) {
+          // Already created an account and actively signed into this invited workspace
+          setScopedSession(activeScoped);
+          if (invChurch) {
+            setChurches((prev) => [{ n: invChurch, r: isAdminRoleName(invRole) ? "Admin" : invRole }, ...prev.slice(1)]);
+          }
+          setActiveView(allowed[0] || "attendance");
+        } else {
+          // First-time invite link entry (or returning without active session): require account setup / sign-in before entering dedicated workspace
+          setPendingInvite({
+            inviteId: invId,
+            name: invName,
+            email: invEmail,
+            phone: invPhone,
+            role: invRole,
+            churchName: invChurch,
+            allowedViews: allowed,
+            existingAccount: Boolean(matchedAccount),
+          });
         }
-        setActiveView(allowed[0] || "attendance");
-        showToast(`Welcome ${invName} — signed into ${invRole} workspace.`);
       } else {
         const savedScoped = localStorage.getItem("reddox_scoped_staff_session");
         if (savedScoped) {
@@ -1026,6 +1082,64 @@ export default function ReddoxPortalDashboard() {
     logout();
     router.push("/auth#signin");
   };
+
+  if (pendingInvite) {
+    return (
+      <InviteAccountOnboarding
+        invite={pendingInvite}
+        onComplete={(account: {
+          name: string;
+          email: string;
+          phone: string;
+          role: string;
+          churchName: string;
+          allowedViews: string[];
+        }) => {
+          const sessionObj = {
+            name: account.name,
+            role: account.role,
+            email: account.email,
+            churchName: account.churchName,
+            allowedViews: account.allowedViews,
+            isPreview: false,
+          };
+          setScopedSession(sessionObj);
+          if (typeof window !== "undefined") {
+            localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
+            const firstView = account.allowedViews[0] || "attendance";
+            window.history.replaceState(null, "", `/portal#${firstView}`);
+          }
+          if (account.churchName) {
+            setChurches((prev) => [
+              {
+                n: account.churchName,
+                r: isAdminRoleName(account.role) ? "Admin" : account.role,
+              },
+              ...prev.slice(1),
+            ]);
+          }
+          setStaff((prev) =>
+            prev.map((s) =>
+              (pendingInvite.inviteId && s.inviteId === pendingInvite.inviteId) ||
+              (account.email && s.e?.toLowerCase() === account.email.toLowerCase()) ||
+              (s.n?.toLowerCase() === pendingInvite.name.toLowerCase() && s.r === pendingInvite.role)
+                ? { ...s, n: account.name, e: account.email, ph: account.phone || s.ph, s: "Active" }
+                : s
+            )
+          );
+          updateCurrentUser?.({
+            name: account.name,
+            email: account.email,
+            phone: account.phone,
+            role: isAdminRoleName(account.role) ? "admin" : "member",
+          });
+          setActiveView(account.allowedViews[0] || "attendance");
+          setPendingInvite(null);
+          showToast(`Account created — welcome to your ${account.role} workspace!`);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="portal-root" suppressHydrationWarning>
@@ -1647,8 +1761,10 @@ export default function ReddoxPortalDashboard() {
                       : getDefaultViewsForRole(member.r);
                   const base = portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "");
                   const url = member.inviteUrl || buildStaffInviteUrl(base, {
+                    inviteId: member.inviteId,
                     name: member.n,
                     email: member.e,
+                    phone: member.ph,
                     role: member.r,
                     churchName: currentChurch.n,
                     allowedViews: views,
@@ -1672,8 +1788,10 @@ export default function ReddoxPortalDashboard() {
                       : getDefaultViewsForRole(member.r);
                   const base = portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "");
                   const url = member.inviteUrl || buildStaffInviteUrl(base, {
+                    inviteId: member.inviteId,
                     name: member.n,
                     email: member.e,
+                    phone: member.ph,
                     role: member.r,
                     churchName: currentChurch.n,
                     allowedViews: views,
@@ -8326,6 +8444,7 @@ function InviteStaffModal({
   onClose,
   onSave,
 }: any) {
+  const [inviteId] = useState(() => `inv-${Date.now()}`);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -8342,8 +8461,10 @@ function InviteStaffModal({
   const displayName = name.trim() || "Team Member";
 
   const generatedUrl = buildStaffInviteUrl(portalBaseUrl, {
+    inviteId,
     name: displayName,
     email: email.trim() || undefined,
+    phone: phone.trim() || undefined,
     role: effectiveRole,
     churchName,
     allowedViews: resolvedViews,
@@ -8384,19 +8505,22 @@ function InviteStaffModal({
     }
     const finalName = name.trim() || (email.trim() ? email.split("@")[0] : phone.trim());
     const finalUrl = buildStaffInviteUrl(portalBaseUrl, {
+      inviteId,
       name: finalName,
       email: email.trim() || undefined,
+      phone: phone.trim() || undefined,
       role: effectiveRole,
       churchName,
       allowedViews: resolvedViews,
     });
     const finalMessage = messageEdited
       ? customMessage
-      : `Hello ${finalName},\n\nYou have been invited to serve at *${churchName}* on REDDOX as *${effectiveRole}*.\n\nAssigned workspace access: ${accessSummary}\n\nTap the link below to open your workspace:\n${finalUrl}`;
+      : `Hello ${finalName},\n\nYou have been invited to serve at *${churchName}* on REDDOX as *${effectiveRole}*.\n\nAssigned workspace access: ${accessSummary}\n\nTap the link below to create your account and open your workspace:\n${finalUrl}`;
     const whatsAppUrl = buildWhatsAppInviteUrl(phone, finalMessage);
 
     onSave(
       {
+        inviteId,
         n: finalName,
         e: email.trim(),
         ph: phone.trim(),
@@ -8578,6 +8702,349 @@ function InviteStaffModal({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/* =====================================================================
+   FIRST-TIME INVITE ACCOUNT ONBOARDING (DEDICATED STAFF WORKSPACE SETUP)
+   ===================================================================== */
+function InviteAccountOnboarding({
+  invite,
+  onComplete,
+}: {
+  invite: {
+    inviteId: string;
+    name: string;
+    email: string;
+    phone: string;
+    role: string;
+    churchName: string;
+    allowedViews: string[];
+    existingAccount: boolean;
+  };
+  onComplete: (account: {
+    name: string;
+    email: string;
+    phone: string;
+    role: string;
+    churchName: string;
+    allowedViews: string[];
+  }) => void;
+}) {
+  const [mode, setMode] = useState<"signup" | "signin">(invite.existingAccount ? "signin" : "signup");
+  const [name, setName] = useState(invite.name || "");
+  const [email, setEmail] = useState(invite.email || "");
+  const [phone, setPhone] = useState(invite.phone || "");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [error, setError] = useState("");
+
+  const isAdmin = isAdminRoleName(invite.role);
+
+  const handleCreateAccount = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!name.trim()) {
+      setError("Please enter your full name.");
+      return;
+    }
+    if (!email.trim() || !email.includes("@")) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+    if (password.length < 6) {
+      setError("Please create a password of at least 6 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("reddox_staff_accounts");
+        const accounts: any[] = raw ? JSON.parse(raw) : [];
+        const newAccount = {
+          inviteId: invite.inviteId,
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          password,
+          role: invite.role,
+          churchName: invite.churchName,
+          allowedViews: invite.allowedViews,
+          createdAt: new Date().toISOString(),
+        };
+        const updated = [
+          ...accounts.filter(
+            (a) =>
+              a.inviteId !== invite.inviteId &&
+              a.email?.toLowerCase() !== newAccount.email
+          ),
+          newAccount,
+        ];
+        localStorage.setItem("reddox_staff_accounts", JSON.stringify(updated));
+      } catch { }
+    }
+
+    onComplete({
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      role: invite.role,
+      churchName: invite.churchName,
+      allowedViews: invite.allowedViews,
+    });
+  };
+
+  const handleSignIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!email.trim() || !password) {
+      setError("Please enter your email and password.");
+      return;
+    }
+
+    let accounts: any[] = [];
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("reddox_staff_accounts");
+        if (raw) accounts = JSON.parse(raw);
+      } catch { }
+    }
+
+    const found = accounts.find(
+      (a) =>
+        a.email?.toLowerCase() === email.trim().toLowerCase() &&
+        a.password === password
+    );
+
+    if (!found) {
+      setError("Invalid email or password for this invited workspace. If this is your first time, create an account above.");
+      return;
+    }
+
+    onComplete({
+      name: found.name || invite.name,
+      email: found.email,
+      phone: found.phone || invite.phone,
+      role: invite.role || found.role,
+      churchName: invite.churchName || found.churchName,
+      allowedViews: invite.allowedViews?.length ? invite.allowedViews : found.allowedViews,
+    });
+  };
+
+  return (
+    <div className="portal-root portal-invite-signup-shell" suppressHydrationWarning>
+      <div className="portal-glow">
+        <i />
+        <i />
+      </div>
+
+      <div className="portal-invite-signup-card">
+        <div className="portal-invite-signup-brand">
+          <span className="portal-logo-box">
+            <Image
+              src="/logo.png"
+              alt="REDDOX"
+              width={28}
+              height={28}
+              className="logo-img"
+              priority
+            />
+          </span>
+          <div>
+            <span className="portal-brand-text" style={{ display: "block" }}>
+              RED<span className="portal-brand-dox">DOX</span>
+            </span>
+            <small style={{ color: "var(--mu)", fontSize: 12 }}>
+              {invite.churchName}
+            </small>
+          </div>
+        </div>
+
+        <div className="portal-invite-role-box">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--mu)" }}>
+              Your Invited Position
+            </span>
+            <span className="portal-pill ok">{invite.role}</span>
+          </div>
+          <p style={{ margin: "0 0 8px", fontSize: 13, color: "var(--tx)" }}>
+            {isAdmin
+              ? "Your account unlocks full Administrator access across the entire church dashboard."
+              : "Once you create your account, your dedicated workspace will open with only the sections assigned to your role:"}
+          </p>
+          <div className="portal-role-scopes">
+            {isAdmin ? (
+              <span className="portal-scope-chip admin">Full Dashboard (Administrator)</span>
+            ) : (
+              invite.allowedViews.map((vid) => (
+                <span key={vid} className="portal-scope-chip">
+                  {getViewLabel(vid)}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="portal-invite-auth-tabs">
+          <button
+            type="button"
+            className={mode === "signup" ? "active" : ""}
+            onClick={() => {
+              setMode("signup");
+              setError("");
+            }}
+          >
+            Create Account
+          </button>
+          <button
+            type="button"
+            className={mode === "signin" ? "active" : ""}
+            onClick={() => {
+              setMode("signin");
+              setError("");
+            }}
+          >
+            Already Registered? Sign In
+          </button>
+        </div>
+
+        {mode === "signup" ? (
+          <form onSubmit={handleCreateAccount} noValidate>
+            <div className="portal-fi">
+              <label>Full Name *</label>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your full name"
+                autoFocus
+              />
+            </div>
+
+            <div className="portal-invite-grid">
+              <div className="portal-fi">
+                <label>Email Address *</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@church.org"
+                />
+              </div>
+              <div className="portal-fi">
+                <label>WhatsApp / Phone</label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0803 123 4567"
+                />
+              </div>
+            </div>
+
+            <div className="portal-invite-grid">
+              <div className="portal-fi">
+                <label>Create Password *</label>
+                <div style={{ position: "relative" }}>
+                  <input
+                    type={showPw ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    style={{ paddingRight: 38 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: 0, cursor: "pointer", color: "var(--mu)", display: "inline-flex" }}
+                    aria-label="Toggle password visibility"
+                  >
+                    <SvgIcon name={showPw ? "eyeoff" : "eye"} />
+                  </button>
+                </div>
+              </div>
+              <div className="portal-fi">
+                <label>Confirm Password *</label>
+                <input
+                  type={showPw ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repeat password"
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div className="er" style={{ display: "block", marginBottom: 12 }}>
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="portal-btn p"
+              style={{ width: "100%", height: 46, justifyContent: "center" }}
+            >
+              <SvgIcon name="check" />
+              <span>Create Account &amp; Open {invite.role} Workspace</span>
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSignIn} noValidate>
+            <div className="portal-fi">
+              <label>Registered Email Address *</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@church.org"
+                autoFocus
+              />
+            </div>
+
+            <div className="portal-fi">
+              <label>Password *</label>
+              <div style={{ position: "relative" }}>
+                <input
+                  type={showPw ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  style={{ paddingRight: 38 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: 0, cursor: "pointer", color: "var(--mu)", display: "inline-flex" }}
+                  aria-label="Toggle password visibility"
+                >
+                  <SvgIcon name={showPw ? "eyeoff" : "eye"} />
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="er" style={{ display: "block", marginBottom: 12 }}>
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="portal-btn p"
+              style={{ width: "100%", height: 46, justifyContent: "center" }}
+            >
+              <SvgIcon name="shield" />
+              <span>Sign In &amp; Open {invite.role} Workspace</span>
+            </button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

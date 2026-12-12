@@ -220,6 +220,7 @@ export default function AuthPage() {
       }
 
       setIsLoading(false);
+      router.refresh();
       router.push("/portal");
     } catch {
       setIsLoading(false);
@@ -318,10 +319,11 @@ export default function AuthPage() {
       if (data.session) {
         loginAs("admin");
         router.push("/onboarding");
+        router.refresh();
       } else {
         setDoneState({
-          title: "Check your email inbox",
-          subtitle: `We sent a verification link to ${trimmedEmail}. Please click the confirmation link in your email to verify your account before logging in.`,
+          title: "Check your email to confirm your account",
+          subtitle: `We sent a verification link to ${trimmedEmail}. Please confirm your account before logging in.`,
           accountName: trimmedChurch,
         });
       }

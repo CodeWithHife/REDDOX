@@ -1154,12 +1154,17 @@ export default function ReddoxPortalDashboard() {
   };
 
   // Sign out handler
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+
     if (typeof window !== "undefined") {
       localStorage.removeItem("reddox_scoped_staff_session");
+      localStorage.removeItem("rccg_portal_user");
     }
     setScopedSession(null);
     logout();
+    router.refresh();
     router.push("/auth#signin");
   };
 
@@ -6524,6 +6529,8 @@ function SettingsView({
       phone: "0801 234 5678",
       email: "adewale@gracechapel.org",
   });
+      const [churchId, setChurchId] = useState<string | null>(null);
+      const [settingsSaving, setSettingsSaving] = useState(false);
 
       // Password Update Form
       const [pwData, setPwData] = useState({
@@ -6580,22 +6587,128 @@ function SettingsView({
     }
   }, [church.n]);
 
-  const handleSaveContactSection = () => {
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadSupabaseSettings = async () => {
+      try {
+        const supabase = createClient();
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError || !authData.user || cancelled) return;
+
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", authData.user.id)
+          .maybeSingle();
+
+        if (!profile) return;
+
+        setChurchId(profile.church_id || null);
+        setAccountData((current) => ({
+          name: profile.full_name || current.name,
+          phone: profile.phone || current.phone,
+          email: authData.user.email || current.email,
+        }));
+
+        if (profile.church_id) {
+          const { data: churchData } = await supabase
+            .from("churches")
+            .select("*")
+            .eq("id", profile.church_id)
+            .maybeSingle();
+
+          if (churchData && !cancelled) {
+            const loaded = {
+              churchName: churchData.name || profileData.churchName,
+              denomination: churchData.denomination || profileData.denomination,
+              leadPastor: profile.full_name || profileData.leadPastor,
+              phone: churchData.phone || profile.phone || profileData.phone,
+              contactEmail: authData.user.email || profileData.contactEmail,
+              address: churchData.address || profileData.address,
+              website: churchData.website || profileData.website,
+              timezone: churchData.timezone || profileData.timezone,
+            };
+            setProfileData(loaded);
+            setContactForm({
+              leadPastor: loaded.leadPastor,
+              address: loaded.address,
+              phone: loaded.phone,
+              contactEmail: loaded.contactEmail,
+              website: loaded.website,
+              timezone: loaded.timezone,
+            });
+          }
+        }
+      } catch {
+        // Existing local profile and demo settings remain as the fallback.
+      }
+    };
+
+    void loadSupabaseSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSaveContactSection = async () => {
     const updated = {
-          ...profileData,
+      ...profileData,
       ...contactForm,
     };
-        setProfileData(updated);
-        if (typeof window !== "undefined") {
-      try {
-        const existing = localStorage.getItem("reddox_church_profile");
-        const prevData = existing ? JSON.parse(existing) : { };
-        localStorage.setItem("reddox_church_profile", JSON.stringify({...prevData, ...updated }));
-      } catch (e) { }
+
+    setSettingsSaving(true);
+    try {
+      const supabase = createClient();
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) throw new Error("Please sign in again.");
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("church_id")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+
+      const linkedChurchId = churchId || profile?.church_id;
+      if (linkedChurchId) {
+        const { error: churchError } = await supabase
+          .from("churches")
+          .update({
+            name: updated.churchName,
+            address: updated.address,
+            phone: updated.phone,
+            denomination: updated.denomination,
+          })
+          .eq("id", linkedChurchId);
+        if (churchError) throw churchError;
+      }
+
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({
+          full_name: updated.leadPastor,
+          phone: updated.phone,
+        })
+        .eq("id", authData.user.id);
+      if (profileError) throw profileError;
+
+      setProfileData(updated);
+      if (typeof window !== "undefined") {
+        try {
+          const existing = localStorage.getItem("reddox_church_profile");
+          const prevData = existing ? JSON.parse(existing) : {};
+          localStorage.setItem("reddox_church_profile", JSON.stringify({ ...prevData, ...updated }));
+        } catch { }
+      }
+
+      onSaveProfile?.(updated);
+      setIsEditingContact(false);
+      showToast?.("Church and profile details updated successfully.");
+    } catch (error) {
+      showToast?.(error instanceof Error ? error.message : "Could not save settings.");
+    } finally {
+      setSettingsSaving(false);
     }
-        onSaveProfile?.(updated);
-        setIsEditingContact(false);
-        showToast?.("Parish contact details updated successfully.");
   };
 
   const handleCancelContactEdit = () => {
@@ -6628,22 +6741,43 @@ function SettingsView({
         return s;
   };
 
-  const handleUpdatePassword = (e: React.FormEvent) => {
-          e.preventDefault();
-        if (!pwData.cur) {
-          showToast?.("Enter your current password.");
-        return;
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pwData.cur) {
+      showToast?.("Enter your current password.");
+      return;
     }
-        if (pwData.nw.length < 8) {
-          showToast?.("New password must be at least 8 characters.");
-        return;
+    if (pwData.nw.length < 8) {
+      showToast?.("New password must be at least 8 characters.");
+      return;
     }
-        if (pwData.nw !== pwData.cf) {
-          showToast?.("Passwords do not match.");
-        return;
+    if (pwData.nw !== pwData.cf) {
+      showToast?.("Passwords do not match.");
+      return;
     }
-        setPwData({cur: "", nw: "", cf: "" });
-        showToast?.("Password updated successfully (Demo).");
+
+    setSettingsSaving(true);
+    try {
+      const supabase = createClient();
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) throw new Error("Please sign in again.");
+
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({ full_name: accountData.name, phone: accountData.phone })
+        .eq("id", authData.user.id);
+      if (profileError) throw profileError;
+
+      const { error: passwordError } = await supabase.auth.updateUser({ password: pwData.nw });
+      if (passwordError) throw passwordError;
+
+      setPwData({ cur: "", nw: "", cf: "" });
+      showToast?.("Profile and password updated successfully.");
+    } catch (error) {
+      showToast?.(error instanceof Error ? error.message : "Could not update account.");
+    } finally {
+      setSettingsSaving(false);
+    }
   };
 
   const handleAddBranchSubmit = (e: React.FormEvent) => {

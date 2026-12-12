@@ -63,6 +63,9 @@ export default function AuthPage() {
     subtitle: string;
     accountName: string;
   } | null>(null);
+  const [doneEmail, setDoneEmail] = useState("");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
 
   // Sync mode with URL hash or query params
   useEffect(() => {
@@ -110,6 +113,8 @@ export default function AuthPage() {
     setForgotError("");
     setForgotSent(false);
     setDoneState(null);
+    setDoneEmail("");
+    setResendMessage("");
 
     const titleMap = {
       signin: "REDDOX – Sign In",
@@ -220,8 +225,18 @@ export default function AuthPage() {
       }
 
       setIsLoading(false);
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("church_id,onboarding_completed")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      const onboardingComplete =
+        profile?.onboarding_completed === true && Boolean(profile?.church_id);
+
       router.refresh();
-      router.push("/portal");
+      router.push(onboardingComplete ? "/dashboard" : "/onboarding");
     } catch {
       setIsLoading(false);
       setToastMsg("Network error while signing in. Please try again.");
@@ -321,15 +336,37 @@ export default function AuthPage() {
         router.push("/onboarding");
         router.refresh();
       } else {
+        setDoneEmail(trimmedEmail);
         setDoneState({
           title: "Check your email to confirm your account",
-          subtitle: `We sent a verification link to ${trimmedEmail}. Please confirm your account before logging in.`,
+          subtitle: `We sent a verification link to ${trimmedEmail}. Please confirm your account before continuing to onboarding.`,
           accountName: trimmedChurch,
         });
       }
     } catch {
       setIsLoading(false);
       setToastMsg("Network error while creating your account. Please try again.");
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!doneEmail || resendBusy) return;
+
+    setResendBusy(true);
+    setResendMessage("");
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: doneEmail,
+      });
+
+      setResendMessage(error ? error.message : "Confirmation email sent again.");
+    } catch {
+      setResendMessage("Could not resend the confirmation email. Please try again.");
+    } finally {
+      setResendBusy(false);
     }
   };
 
@@ -604,22 +641,17 @@ export default function AuthPage() {
               <div className="fs-done-actions">
                 <button
                   type="button"
-                  onClick={() => switchMode("signin")}
+                  onClick={handleResendConfirmation}
                   className="fs-btn"
+                  disabled={resendBusy}
                 >
-                  <span>Go to Sign In</span>
+                  <span>{resendBusy ? "Sending..." : "Resend confirmation email"}</span>
                   <svg className="fs-arr" viewBox="0 0 24 24">
                     <path d="M5 12h14M13 6l6 6-6 6" />
                   </svg>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDoneState(null)}
-                  className="fs-done-btn-outline"
-                >
-                  {mode === "signin" ? "Sign In with another account" : "Register another church"}
-                </button>
               </div>
+              {resendMessage && <p style={{ marginTop: 12 }}>{resendMessage}</p>}
             </div>
           ) : mode === "signin" ? (
             /* ================= SIGN IN VIEW ================= */

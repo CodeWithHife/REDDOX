@@ -34,7 +34,38 @@ export const createClient = async (request: NextRequest) => {
     }
   );
 
-  await supabase.auth.getUser();
+  const { data: authData } = await supabase.auth.getUser();
+  const pathname = request.nextUrl.pathname;
+  const protectedRoutes = pathname === "/onboarding" || pathname === "/dashboard" || pathname === "/portal" || (pathname.startsWith("/portal/") && pathname !== "/portal/login");
+
+  if (protectedRoutes && !authData.user) {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/auth";
+    redirectUrl.searchParams.set("mode", "signin");
+    return NextResponse.redirect(redirectUrl);
+  }
+
+  if (protectedRoutes && authData.user) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("church_id,onboarding_completed")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+
+    const onboardingComplete = profile?.onboarding_completed === true && Boolean(profile?.church_id);
+
+    if (pathname === "/onboarding" && onboardingComplete) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/dashboard";
+      return NextResponse.redirect(redirectUrl);
+    }
+
+    if ((pathname === "/dashboard" || pathname === "/portal" || pathname.startsWith("/portal/")) && !onboardingComplete) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/onboarding";
+      return NextResponse.redirect(redirectUrl);
+    }
+  }
 
   return supabaseResponse;
 };

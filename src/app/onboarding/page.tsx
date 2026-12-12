@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { createClient } from "@/utils/supabase/client";
 import "./onboarding.css";
 
 const DENOMINATIONS = [
@@ -24,6 +25,7 @@ const ONBOARDING_STORAGE_KEY = "reddox-onboarding-draft";
 
 export interface OnboardingData {
   addr: string;
+  city: string;
   phone: string;
   den: string;
   denO: string;
@@ -55,6 +57,7 @@ export default function OnboardingPage() {
   // Form State
   const [formData, setFormData] = useState<OnboardingData>({
     addr: "",
+    city: "",
     phone: "",
     den: "",
     denO: "",
@@ -133,6 +136,9 @@ export default function OnboardingPage() {
     const errs: Record<string, string> = {};
     if (formData.addr.trim().length < 5) {
       errs.addr = "Enter your church’s address or location (at least 5 characters).";
+    }
+    if (formData.city.trim().length < 2) {
+      errs.city = "Enter the city where your church is located.";
     }
 
     const cleanPhone = formData.phone.replace(/[\s\-().]/g, "");
@@ -246,7 +252,7 @@ export default function OnboardingPage() {
   };
 
   // Complete Onboarding & Save
-  const handleFinish = () => {
+  const handleFinish = async () => {
     if (busy) return;
 
     const errs1 = validateStep1();
@@ -273,18 +279,57 @@ export default function OnboardingPage() {
     setBusy(true);
     setOfflineError("");
 
-    setTimeout(() => {
-      setBusy(false);
-      setDone(true);
+    try {
+      const supabase = createClient();
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) {
+        throw new Error("Please sign in again before completing onboarding.");
+      }
 
-      // Save complete church profile to localStorage for portal dashboard
+      const userId = authData.user.id;
+      const denomination = formData.den === "Other" ? formData.denO || "Other" : formData.den || "Pentecostal";
+
+      const { data: church, error: churchError } = await supabase
+        .from("churches")
+        .insert({
+          name: account.church,
+          address: formData.addr,
+          city: formData.city,
+          phone: formData.phone,
+          denomination,
+          currency: "NGN",
+          owner_id: userId,
+        })
+        .select("id")
+        .single();
+
+      if (churchError || !church) {
+        throw new Error(churchError?.message || "Could not save your church details.");
+      }
+
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .upsert({
+          id: userId,
+          full_name: account.name,
+          phone: formData.phone,
+          church_id: church.id,
+          role: "admin",
+          onboarding_completed: true,
+        });
+
+      if (profileError) {
+        throw new Error(profileError.message);
+      }
+
       const profile = {
         churchName: account.church,
         pastorName: account.name,
         contactEmail: account.email,
         address: formData.addr,
+        city: formData.city,
         phone: formData.phone,
-        denomination: formData.den === "Other" ? formData.denO || "Other" : formData.den || "Pentecostal",
+        denomination,
         branchesCount: parseInt(formData.branches, 10) || 1,
         approximateMembers: formData.members ? parseInt(formData.members, 10) : 0,
         importPreference: formData.imp,
@@ -296,16 +341,19 @@ export default function OnboardingPage() {
         localStorage.setItem("reddox_church_profile", JSON.stringify(profile));
         localStorage.setItem("reddox_portal_boot", "1");
         localStorage.setItem("reddox_first_signup_guide", "1");
-        localStorage.removeItem("reddox_scoped_staff_session");
-        if (!localStorage.getItem("reddox_active_plan")) {
-          localStorage.setItem("reddox_active_plan", "starter");
-        }
         localStorage.removeItem(ONBOARDING_STORAGE_KEY);
         localStorage.removeItem("reddox_pending_signup");
       }
 
+      setDone(true);
       window.scrollTo(0, 0);
-    }, 1200);
+      router.refresh();
+      router.push("/dashboard");
+    } catch (error) {
+      setOfflineError(error instanceof Error ? error.message : "Could not complete onboarding. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const denominationDisplay =
@@ -409,9 +457,9 @@ export default function OnboardingPage() {
                   /* ================= STEP 1: CHURCH INFO ================= */
                   <div>
                     <div className="ob-eyebrow">Step 1 of 3</div>
-                    <h1>Tell us about your church</h1>
+                    <h1>Complete your church profile</h1>
                     <p className="ob-sub">
-                      We already have your name and church name. Just a few more details.
+                      Your church is already registered. Just add the details your workspace needs.
                     </p>
 
                     {/* Verified Account Banner */}
@@ -446,6 +494,25 @@ export default function OnboardingPage() {
                         }}
                       />
                       <div className="ob-er">{errors.addr}</div>
+                    </div>
+
+                    {/* City Field */}
+                    <div className={`ob-fi ${errors.city ? "bad" : ""}`}>
+                      <label htmlFor="f-city">City</label>
+                      <input
+                        id="f-city"
+                        type="text"
+                        autoComplete="address-level2"
+                        placeholder="City or town"
+                        value={formData.city}
+                        onChange={(e) => {
+                          const updated = { ...formData, city: e.target.value };
+                          setFormData(updated);
+                          if (errors.city) setErrors({ ...errors, city: "" });
+                          saveDraft(updated, 1);
+                        }}
+                      />
+                      <div className="ob-er">{errors.city}</div>
                     </div>
 
                     {/* Phone Field */}
@@ -613,7 +680,7 @@ export default function OnboardingPage() {
                   /* ================= STEP 2: SETUP ================= */
                   <div>
                     <div className="ob-eyebrow">Step 2 of 3</div>
-                    <h1>Set up your church</h1>
+                    <h1>Estimate your church size</h1>
                     <p className="ob-sub">
                       Rough answers are fine. Everything here is optional and can be changed in Settings.
                     </p>
@@ -835,6 +902,10 @@ export default function OnboardingPage() {
                         <div className="ob-r">
                           <dt>Address</dt>
                           <dd>{formData.addr || <span className="ob-na">Not provided</span>}</dd>
+                        </div>
+                        <div className="ob-r">
+                          <dt>City</dt>
+                          <dd>{formData.city || <span className="ob-na">Not provided</span>}</dd>
                         </div>
                         <div className="ob-r">
                           <dt>Phone</dt>

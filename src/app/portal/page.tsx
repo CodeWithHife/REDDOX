@@ -530,6 +530,8 @@ export default function ReddoxPortalDashboard() {
   const [visitors, setVisitors] = useState<any[]>([]);
   const [sermons, setSermons] = useState<any[]>([]);
   const [staff, setStaff] = useState<any[]>([]);
+  const [directoryLoading, setDirectoryLoading] = useState(true);
+  const [directoryError, setDirectoryError] = useState("");
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notifPrefs, setNotifPrefs] = useState({ fu: true, ev: true, vi: false });
   const [activity, setActivity] = useState<any[]>([]);
@@ -601,6 +603,92 @@ export default function ReddoxPortalDashboard() {
       }
       setIsDataLoaded(true);
     }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadDirectories = async () => {
+      setDirectoryLoading(true);
+      setDirectoryError("");
+
+      try {
+        const [membersResult, visitorsResult, staffResult] = await Promise.all([
+          fetch("/api/members", { cache: "no-store" }),
+          fetch("/api/visitors", { cache: "no-store" }),
+          fetch("/api/staff", { cache: "no-store" }),
+        ]);
+
+        const [membersJson, visitorsJson, staffJson] = await Promise.all([
+          membersResult.json(),
+          visitorsResult.json(),
+          staffResult.json(),
+        ]);
+
+        if (!membersResult.ok || !visitorsResult.ok || !staffResult.ok) {
+          throw new Error(membersJson.error || visitorsJson.error || staffJson.error || "Could not load directory data.");
+        }
+
+        if (!cancelled) {
+          setMembers(membersJson.records || []);
+          setVisitors(visitorsJson.records || []);
+          setStaff(staffJson.records || []);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setDirectoryError(error instanceof Error ? error.message : "Could not load directory data.");
+        }
+      } finally {
+        if (!cancelled) setDirectoryLoading(false);
+      }
+    };
+
+    void loadDirectories();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadDirectories = async () => {
+      setDirectoryLoading(true);
+      setDirectoryError("");
+
+      try {
+        const [membersResult, visitorsResult, staffResult] = await Promise.all([
+          fetch("/api/members", { cache: "no-store" }),
+          fetch("/api/visitors", { cache: "no-store" }),
+          fetch("/api/staff", { cache: "no-store" }),
+        ]);
+
+        const [membersJson, visitorsJson, staffJson] = await Promise.all([
+          membersResult.json(),
+          visitorsResult.json(),
+          staffResult.json(),
+        ]);
+
+        if (!membersResult.ok || !visitorsResult.ok || !staffResult.ok) {
+          throw new Error(membersJson.error || visitorsJson.error || staffJson.error || "Could not load directory data.");
+        }
+
+        if (!cancelled) {
+          setMembers(membersJson.records || []);
+          setVisitors(visitorsJson.records || []);
+          setStaff(staffJson.records || []);
+        }
+      } catch (error) {
+        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load directory data.");
+      } finally {
+        if (!cancelled) setDirectoryLoading(false);
+      }
+    };
+
+    void loadDirectories();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Persist data collections to localStorage whenever they change
@@ -1698,12 +1786,24 @@ export default function ReddoxPortalDashboard() {
                   setEditingMember(m);
                   setActiveModal("editMember");
                 }}
-                onDeleteMember={(id: any) => {
+                onStatusChange={(id: any, status: any) => {
+                  setMembers((prev) => prev.map((member) => (member.id === id ? { ...member, status } : member)));
+                  showToast(`Member ${status === "active" ? "activated" : "deactivated"}.`);
+                }}
+                onDeleteMember={async (id: any) => {
                   const target = members.find((x) => x.id === id);
+                  const response = await fetch(`/api/members?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not remove member.");
+                    return;
+                  }
                   setMembers(members.filter((x) => x.id !== id));
                   showToast(`${target?.n || "Member"} removed`);
                 }}
                 onExport={() => showToast("Exporting member records to CSV…")}
+                loading={directoryLoading}
+                error={directoryError}
               />
             )}
 
@@ -1863,11 +1963,36 @@ export default function ReddoxPortalDashboard() {
                 visitors={visitors}
                 churchName={currentChurch.n}
                 onRecordVisitor={() => setActiveModal("recordVisitor")}
-                onStatusChange={(id: any, status: any) => {
-                  setVisitors((prev) =>
-                    prev.map((v) => (v.id === id ? { ...v, s: status } : v))
-                  );
+                loading={directoryLoading}
+                error={directoryError}
+                onStatusChange={async (id: any, status: any) => {
+                  const response = await fetch("/api/visitors", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id, status }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not update visitor status.");
+                    return;
+                  }
+                  setVisitors((prev) => prev.map((v) => (v.id === id ? result.record : v)));
                   showToast("Visitor follow-up status updated.");
+                }}
+                onConvert={async (vis: any) => {
+                  const response = await fetch("/api/visitors", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "convert", id: vis.id }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not convert visitor.");
+                    return;
+                  }
+                  setVisitors((prev) => prev.map((v) => (v.id === vis.id ? { ...v, s: "Converted" } : v)));
+                  setMembers((prev) => [...prev, { id: `converted-${vis.id}`, n: vis.n, e: vis.email || "—", ph: vis.ph || "—", d: "General", j: new Date().getFullYear(), status: "active" }]);
+                  showToast(`${vis.n} converted to member.`);
                 }}
                 onFollowUp={(vis: any) => {
                   const msg = `Praise God ${vis.n}! It has been 5 days since you worshipped with us at ${currentChurch.n}. Just checking in to pray with you and hear how your week is going. We would love to welcome you again this Sunday!`;
@@ -1916,13 +2041,28 @@ export default function ReddoxPortalDashboard() {
                 churchName={currentChurch.n}
                 churchRole={effectiveRoleLabel}
                 portalBaseUrl={portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "")}
+                loading={directoryLoading}
+                error={directoryError}
                 onInviteStaff={() => setActiveModal("inviteStaff")}
-                onRoleChange={(idx: any, role: any) => {
+                onRoleChange={async (idx: any, role: any) => {
+                  const target = staff[idx];
+                  if (!target?.id) {
+                    showToast("This staff record is not linked to a Supabase profile.");
+                    return;
+                  }
+                  const response = await fetch("/api/staff", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: target.id, role }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not update staff role.");
+                    return;
+                  }
                   const defaultViews = getDefaultViewsForRole(role);
-                  setStaff((prev) =>
-                    prev.map((s, i) => (i === idx ? { ...s, r: role, allowedViews: defaultViews } : s))
-                  );
-                  showToast(`Role updated to ${role} (${isAdminRoleName(role) ? "Full Admin Access" : `${defaultViews.length} modules`}).`);
+                  setStaff((prev) => prev.map((s, i) => (i === idx ? { ...result.record, allowedViews: defaultViews } : s)));
+                  showToast(`Role updated to ${role}.`);
                 }}
                 onPreviewRole={(member: any) => {
                   const views = isAdminRoleName(member.r)
@@ -2071,7 +2211,7 @@ export default function ReddoxPortalDashboard() {
       {activeModal === "addMember" && (
         <AddMemberModal
           onClose={() => setActiveModal(null)}
-          onSave={(newMemberOrList: any) => {
+          onSave={async (newMemberOrList: any) => {
             if (Array.isArray(newMemberOrList)) {
               const newItems = newMemberOrList.map((m: any, idx: number) => ({
                 ...m,
@@ -2089,10 +2229,32 @@ export default function ReddoxPortalDashboard() {
               ]);
               showToast(`${newItems.length} members imported to dashboard`);
             } else {
-              const id = Date.now();
+              const response = await fetch("/api/members", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  n: newMemberOrList.n,
+                  e: newMemberOrList.e,
+                  ph: newMemberOrList.ph,
+                  d: newMemberOrList.d,
+                }),
+              });
+              const result = await response.json();
+              if (!response.ok) {
+                showToast(result.error || "Could not add member.");
+                return;
+              }
               setMembers((prev) => [
                 ...prev,
-                { ...newMemberOrList, id, j: new Date().getFullYear() },
+                {
+                  id: result.record.id,
+                  n: result.record.full_name,
+                  e: result.record.email || "—",
+                  ph: result.record.phone || "—",
+                  d: result.record.department || "General",
+                  j: new Date(result.record.joined_date).getFullYear(),
+                  status: result.record.status || "active",
+                },
               ]);
               setActivity((prev) => [
                 {
@@ -2116,7 +2278,17 @@ export default function ReddoxPortalDashboard() {
             setActiveModal(null);
             setEditingMember(null);
           }}
-          onSave={(updated: any) => {
+          onSave={async (updated: any) => {
+            const response = await fetch("/api/members", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: updated.id, n: updated.n, e: updated.e, ph: updated.ph, d: updated.d }),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not update member.");
+              return;
+            }
             setMembers((prev) =>
               prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
             );
@@ -2208,8 +2380,23 @@ export default function ReddoxPortalDashboard() {
         <RecordVisitorModal
           staff={staff}
           onClose={() => setActiveModal(null)}
-          onSave={(vis: any) => {
-            setVisitors([{ id: Date.now(), ...vis }, ...visitors]);
+          onSave={async (vis: any) => {
+            const response = await fetch("/api/visitors", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                n: vis.n,
+                w: vis.w,
+                nt: vis.nt,
+                visit_date: vis.d === "Today" ? new Date().toISOString().slice(0, 10) : undefined,
+              }),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not record visitor.");
+              return;
+            }
+            setVisitors([result.record, ...visitors]);
             setNotifications([
               { id: Date.now(), t: `New visitor recorded: ${vis.n}`, w: "Just now", u: true },
               ...notifications,
@@ -2569,17 +2756,24 @@ function MembersView({
   onAddMember,
   onEditMember,
   onDeleteMember,
+  onStatusChange,
   onExport,
+  loading,
+  error,
 }: any) {
+  const [statusFilter, setStatusFilter] = useState("All");
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
     return members.filter((m: any) => {
       const matchDept = deptFilter === "All" || m.d === deptFilter;
+      const matchStatus = statusFilter === "All" || (m.status || "active") === statusFilter.toLowerCase();
       const matchQuery =
-        m.n.toLowerCase().includes(q) || m.e.toLowerCase().includes(q);
-      return matchDept && matchQuery;
+        m.n.toLowerCase().includes(q) ||
+        (m.e || "").toLowerCase().includes(q) ||
+        (m.ph || "").includes(q);
+      return matchDept && matchStatus && matchQuery;
     });
-  }, [members, search, deptFilter]);
+  }, [members, search, deptFilter, statusFilter]);
 
   const perPage = 8;
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
@@ -2635,10 +2829,19 @@ function MembersView({
               </option>
             ))}
           </select>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="All">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
         </div>
 
         {/* Table */}
-        {pagedMembers.length > 0 ? (
+        {loading ? (
+          <div className="portal-emp"><h3>Loading members...</h3></div>
+        ) : error ? (
+          <div className="portal-emp"><h3>Could not load members</h3><p>{error}</p></div>
+        ) : pagedMembers.length > 0 ? (
           <>
             <div className="portal-tw">
               <table>
@@ -2672,6 +2875,22 @@ function MembersView({
                       <td>{m.ph}</td>
                       <td>{m.j}</td>
                       <td style={{ textAlign: "right" }}>
+                        <button
+                          onClick={async () => {
+                            const nextStatus = (m.status || "active") === "active" ? "inactive" : "active";
+                            const response = await fetch("/api/members", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ id: m.id, status: nextStatus }),
+                            });
+                            if (response.ok) {
+                              onStatusChange?.(m.id, nextStatus);
+                            }
+                          }}
+                          className="portal-btn sm"
+                        >
+                          {(m.status || "active") === "active" ? "Deactivate" : "Activate"}
+                        </button>
                         <button
                           onClick={() => onDeleteMember(m.id)}
                           className="portal-btn sm"
@@ -5266,7 +5485,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       /* =====================================================================
          VIEW 6: VISITORS & GUESTS
          ===================================================================== */
-      function VisitorsView({visitors, churchName = "Church", onRecordVisitor, onStatusChange, onFollowUp}: any) {
+      function VisitorsView({visitors, churchName = "Church", onRecordVisitor, onStatusChange, onFollowUp, onConvert, loading, error}: any) {
   return (
       <>
         <div className="portal-hd">
@@ -5283,7 +5502,11 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
         </div>
 
       <div className="portal-cd">
-        {visitors.length ? (
+        {loading ? (
+          <div className="portal-emp"><h3>Loading visitors...</h3></div>
+        ) : error ? (
+          <div className="portal-emp"><h3>Could not load visitors</h3><p>{error}</p></div>
+        ) : visitors.length ? (
           <>
             <div className="portal-tw portal-desktop-only">
               <table>
@@ -5325,6 +5548,15 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                       </td>
                       <td style={{ color: "var(--mu)" }}>{v.nt || "—"}</td>
                       <td style={{ textAlign: "right" }}>
+                        {v.s !== "Converted" && (
+                          <button
+                            type="button"
+                            onClick={() => onConvert?.(v)}
+                            className="portal-btn sm"
+                          >
+                            <span>Convert to Member</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onFollowUp?.(v)}
@@ -5366,6 +5598,16 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                         </option>
                       ))}
                     </select>
+                    {v.s !== "Converted" && (
+                      <button
+                        type="button"
+                        onClick={() => onConvert?.(v)}
+                        className="portal-btn sm"
+                        style={{ width: "100%", justifyContent: "center" }}
+                      >
+                        Convert to Member
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onFollowUp?.(v)}
@@ -5953,6 +6195,8 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
         onSendWhatsApp,
         onCopyInviteLink,
         onRevokeAccess,
+        loading,
+        error,
       }: any) {
         if (!isAdminRoleName(churchRole)) {
           return (
@@ -6002,6 +6246,12 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
             </div>
 
             <div className="portal-cd">
+              {loading ? (
+                <div className="portal-emp"><h3>Loading staff...</h3></div>
+              ) : error ? (
+                <div className="portal-emp"><h3>Could not load staff</h3><p>{error}</p></div>
+              ) : (
+              <>
               <div className="portal-tw portal-desktop-only">
                 <table>
                   <thead>
@@ -6195,6 +6445,8 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
           </>
         );

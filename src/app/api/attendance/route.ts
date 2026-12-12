@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getChurchContext } from "@/lib/supabaseChurchContext";
 
 export interface SyncedMemberSummary {
   id: number;
@@ -52,6 +53,31 @@ const store: AttendanceStore =
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  const eventId = searchParams.get("eventId");
+
+  if (eventId) {
+    const context = await getChurchContext();
+    if (!context.user || !context.churchId) {
+      return NextResponse.json({ success: false, error: context.error }, { status: context.error === "Unauthorized" ? 401 : 400 });
+    }
+
+    const [attendanceResult, membersResult, visitorsResult] = await Promise.all([
+      context.supabase.from("attendance").select("*").eq("church_id", context.churchId).eq("event_id", eventId),
+      context.supabase.from("members").select("*").eq("church_id", context.churchId).order("full_name"),
+      context.supabase.from("visitors").select("*").eq("church_id", context.churchId).order("full_name"),
+    ]);
+
+    const error = attendanceResult.error || membersResult.error || visitorsResult.error;
+    if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+
+    return NextResponse.json({
+      success: true,
+      records: attendanceResult.data || [],
+      members: membersResult.data || [],
+      visitors: visitorsResult.data || [],
+    });
+  }
+
   const sessionId = searchParams.get("sessionId");
 
   if (!sessionId) {
@@ -71,6 +97,35 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+
+    if (body?.event_id || body?.eventId) {
+      const context = await getChurchContext();
+      if (!context.user || !context.churchId) {
+        return NextResponse.json({ success: false, error: context.error }, { status: 401 });
+      }
+
+      const eventId = String(body.event_id || body.eventId);
+      const memberId = body.member_id || body.memberId || null;
+      const visitorId = body.visitor_id || body.visitorId || null;
+      if (!memberId && !visitorId) {
+        return NextResponse.json({ success: false, error: "Member or visitor id is required" }, { status: 400 });
+      }
+
+      const { data, error } = await context.supabase
+        .from("attendance")
+        .insert({
+          church_id: context.churchId,
+          event_id: eventId,
+          member_id: memberId,
+          visitor_id: visitorId,
+          checked_in_at: new Date().toISOString(),
+        })
+        .select("*")
+        .single();
+
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, record: data });
+    }
 
     if (body?.action === "sync") {
       const sessionId = String(body.sessionId || "");
@@ -170,4 +225,38 @@ export async function POST(request: Request) {
     const message = err instanceof Error ? err.message : "Failed to record check-in";
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
+}
+
+export async function DELETE(request: Request) {
+  const context = await getChurchContext();
+  if (!context.user || !context.churchId) {
+    return NextResponse.json({ success: false, error: context.error }, { status: 401 });
+  }
+
+  let body: any = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+
+  const url = new URL(request.url);
+  const eventId = String(body.event_id || body.eventId || url.searchParams.get("eventId") || "");
+  const memberId = body.member_id || body.memberId || url.searchParams.get("memberId") || null;
+  const visitorId = body.visitor_id || body.visitorId || url.searchParams.get("visitorId") || null;
+
+  if (!eventId) return NextResponse.json({ success: false, error: "Event id is required" }, { status: 400 });
+
+  let query = context.supabase
+    .from("attendance")
+    .delete()
+    .eq("church_id", context.churchId)
+    .eq("event_id", eventId);
+
+  if (memberId) query = query.eq("member_id", memberId);
+  if (visitorId) query = query.eq("visitor_id", visitorId);
+
+  const { error } = await query;
+  if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  return NextResponse.json({ success: true });
 }

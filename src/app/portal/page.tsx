@@ -652,6 +652,52 @@ export default function ReddoxPortalDashboard() {
   useEffect(() => {
     let cancelled = false;
 
+    const loadEvents = async () => {
+      try {
+        const response = await fetch("/api/events", { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load events.");
+        if (cancelled) return;
+
+        const records = result.records || [];
+        setEvents(records.map((event: any) => {
+          const date = event.event_date ? new Date(`${event.event_date}T12:00:00`) : null;
+          return {
+            id: event.id,
+            t: event.title,
+            category: event.event_type || "Worship Service",
+            fullDate: date ? date.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "Date pending",
+            mo: date ? date.toLocaleDateString("en-NG", { month: "short" }) : "",
+            d: date ? date.getDate() : "",
+            tm: "Service",
+            venue: event.location || "Main Sanctuary",
+            theme: event.description || "",
+            r: 0,
+            attendees: [],
+          };
+        }));
+
+        const mappedSessions = records.map((event: any) => ({
+          id: event.id,
+          category: event.event_type || "Sunday Celebration Service",
+          n: event.title,
+          d: event.event_date || "Today",
+          time: "09:00 AM",
+          preacher: "Pastor in charge",
+          notes: event.description || "",
+          p: [],
+          qrScans: [],
+          visitors: [],
+        }));
+        setSessions(mappedSessions);
+        if (mappedSessions.length > 0) setCurrentSessionId(mappedSessions[0].id);
+      } catch (error) {
+        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load events.");
+      }
+    };
+
+    void loadEvents();
+
     const loadDirectories = async () => {
       setDirectoryLoading(true);
       setDirectoryError("");
@@ -690,6 +736,36 @@ export default function ReddoxPortalDashboard() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!currentSessionId) return;
+
+    let cancelled = false;
+    const loadAttendance = async () => {
+      try {
+        const response = await fetch(`/api/attendance?eventId=${encodeURIComponent(String(currentSessionId))}`, { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load attendance.");
+        if (cancelled) return;
+
+        const records = result.records || [];
+        setSessions((previous) => previous.map((session: any) => session.id === currentSessionId
+          ? {
+              ...session,
+              p: records.filter((record: any) => record.member_id).map((record: any) => record.member_id),
+              visitors: records.filter((record: any) => record.visitor_id).map((record: any) => ({ id: record.visitor_id, d: record.checked_in_at })),
+            }
+          : session));
+      } catch (error) {
+        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load attendance.");
+      }
+    };
+
+    void loadAttendance();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSessionId]);
 
   // Persist data collections to localStorage whenever they change
   useEffect(() => {
@@ -1814,7 +1890,22 @@ export default function ReddoxPortalDashboard() {
                 currentSessionId={currentSessionId}
                 churchName={currentChurch.n}
                 onSelectSession={setCurrentSessionId}
-                onToggleAttendance={(memberId: any) => {
+                onToggleAttendance={async (memberId: any) => {
+                  if (!currentSessionId) return;
+                  const currentSession = sessions.find((session: any) => session.id === currentSessionId);
+                  const isPresent = currentSession?.p?.includes(memberId);
+                  const response = await fetch("/api/attendance", {
+                    method: isPresent ? "DELETE" : "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(isPresent
+                      ? { event_id: currentSessionId, member_id: memberId }
+                      : { event_id: currentSessionId, member_id: memberId }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not update attendance.");
+                    return;
+                  }
                   setSessions((prev) =>
                     prev.map((s: any) => {
                       if (s.id !== currentSessionId) return s;
@@ -1936,8 +2027,15 @@ export default function ReddoxPortalDashboard() {
                   );
                   showToast("RSVP registered successfully.");
                 }}
-                onRemoveEvent={(eventId: any) => {
+                onRemoveEvent={async (eventId: any) => {
+                  const response = await fetch(`/api/events?id=${encodeURIComponent(eventId)}`, { method: "DELETE" });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not delete event.");
+                    return;
+                  }
                   setEvents((prev) => prev.filter((ev) => ev.id !== eventId && ev.t !== eventId));
+                  setSessions((prev) => prev.filter((session: any) => session.id !== eventId));
                   showToast("Event deleted from calendar.");
                 }}
                 showToast={showToast}
@@ -2337,8 +2435,39 @@ export default function ReddoxPortalDashboard() {
       {activeModal === "createEvent" && (
         <CreateEventModal
           onClose={() => setActiveModal(null)}
-          onSave={(ev: any) => {
-            setEvents([...events, ev]);
+          onSave={async (ev: any) => {
+            const date = ev.fullDate ? undefined : ev.date;
+            const response = await fetch("/api/events", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                t: ev.t,
+                category: ev.category,
+                date,
+                event_date: ev.event_date || ev.date,
+                venue: ev.venue,
+                theme: ev.theme,
+              }),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not create event.");
+              return;
+            }
+
+            setEvents([...events, {
+              id: result.record.id,
+              t: result.record.title,
+              category: result.record.event_type,
+              fullDate: result.record.event_date,
+              mo: result.record.event_date ? new Date(`${result.record.event_date}T12:00:00`).toLocaleString("en", { month: "short" }) : "",
+              d: result.record.event_date ? new Date(`${result.record.event_date}T12:00:00`).getDate() : "",
+              tm: "Service",
+              venue: result.record.location,
+              theme: result.record.description,
+              r: 0,
+              attendees: [],
+            }]);
             setActivity([
               { t: `${ev.t} created`, w: "Just now", i: getInitials(ev.t) },
               ...activity,

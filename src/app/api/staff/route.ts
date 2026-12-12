@@ -57,6 +57,14 @@ export async function PATCH(request: Request) {
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
+    await context.supabase.from("notifications").insert({
+      church_id: context.churchId,
+      title: `Staff role updated: ${data.full_name || "Team Member"}`,
+      message: `The staff role was changed to ${role}.`,
+      notification_type: "staff",
+      is_read: false,
+    });
+
     return NextResponse.json({
       success: true,
       record: {

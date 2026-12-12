@@ -36,7 +36,18 @@ export const createClient = async (request: NextRequest) => {
 
   const { data: authData } = await supabase.auth.getUser();
   const pathname = request.nextUrl.pathname;
-  const protectedRoutes = pathname === "/onboarding" || pathname === "/dashboard" || pathname === "/portal" || (pathname.startsWith("/portal/") && pathname !== "/portal/login");
+  const protectedRouteNames = [
+    "/dashboard", "/members", "/attendance", "/events", "/finances", "/visitors",
+    "/sermons", "/reports", "/staff", "/notifications", "/settings", "/onboarding",
+  ];
+  const protectedRoutes = pathname === "/portal" || pathname.startsWith("/portal/") && pathname !== "/portal/login" || protectedRouteNames.includes(pathname);
+
+  if (pathname === "/login") {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/auth";
+    redirectUrl.searchParams.set("mode", "signin");
+    return NextResponse.redirect(redirectUrl);
+  }
 
   if (protectedRoutes && !authData.user) {
     const redirectUrl = request.nextUrl.clone();
@@ -48,7 +59,7 @@ export const createClient = async (request: NextRequest) => {
   if (protectedRoutes && authData.user) {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("church_id,onboarding_completed")
+      .select("church_id,onboarding_completed,role")
       .eq("id", authData.user.id)
       .maybeSingle();
 

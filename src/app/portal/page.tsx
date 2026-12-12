@@ -401,6 +401,11 @@ const ALL_VIEW_IDS = NAV_ITEMS.map((item) => item.id);
 const NON_ADMIN_VIEW_IDS = NAV_ITEMS.filter((item) => item.id !== "staff" && item.id !== "settings").map((item) => item.id);
 
 const ROLE_DEFAULT_VIEWS: Record<string, string[]> = {
+  admin: [...ALL_VIEW_IDS],
+  pastor: [...ALL_VIEW_IDS],
+  finance: ["dashboard", "finances", "reports", "settings"],
+  usher: ["dashboard", "members", "visitors", "events", "attendance", "settings"],
+  media: ["dashboard", "sermons", "events", "settings"],
   Administrator: ALL_VIEW_IDS,
   Admin: ALL_VIEW_IDS,
   "Resident Pastor": ["dashboard", "members", "attendance", "events", "visitors", "sermons", "reports", "notifications"],
@@ -530,6 +535,7 @@ export default function ReddoxPortalDashboard() {
   const [visitors, setVisitors] = useState<any[]>([]);
   const [sermons, setSermons] = useState<any[]>([]);
   const [staff, setStaff] = useState<any[]>([]);
+  const [dashboardSummary, setDashboardSummary] = useState<any>(null);
   const [directoryLoading, setDirectoryLoading] = useState(true);
   const [directoryError, setDirectoryError] = useState("");
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -651,6 +657,85 @@ export default function ReddoxPortalDashboard() {
 
   useEffect(() => {
     let cancelled = false;
+
+    const loadOperationalData = async () => {
+      try {
+        const [financeResult, sermonResult, notificationResult, dashboardResult] = await Promise.all([
+          fetch("/api/finances", { cache: "no-store" }),
+          fetch("/api/sermons", { cache: "no-store" }),
+          fetch("/api/notifications", { cache: "no-store" }),
+          fetch("/api/dashboard", { cache: "no-store" }),
+        ]);
+
+        const [financeJson, sermonJson, notificationJson, dashboardJson] = await Promise.all([
+          financeResult.json(), sermonResult.json(), notificationResult.json(), dashboardResult.json(),
+        ]);
+
+        if (!cancelled) {
+          if (financeResult.ok) {
+            setGiving((financeJson.records || []).filter((record: any) => record.transaction_type === "income").map((record: any) => ({
+              id: record.id,
+              d: record.transaction_date,
+              m: record.member_id,
+              c: record.category,
+              a: Number(record.amount || 0),
+              method: record.payment_method,
+              ref: record.notes || record.id,
+              w: record.transaction_date,
+              month: record.transaction_date ? new Date(`${record.transaction_date}T12:00:00`).toLocaleString("en-NG", { month: "short", year: "numeric" }) : "",
+            })));
+            setExpenses((financeJson.records || []).filter((record: any) => record.transaction_type === "expense").map((record: any) => ({
+              id: record.id,
+              d: record.transaction_date,
+              c: record.category,
+              a: Number(record.amount || 0),
+              method: record.payment_method,
+              n: record.notes || "",
+              w: record.transaction_date,
+              month: record.transaction_date ? new Date(`${record.transaction_date}T12:00:00`).toLocaleString("en-NG", { month: "short", year: "numeric" }) : "",
+            })));
+          }
+
+          if (sermonResult.ok) {
+            setSermons((sermonJson.records || []).map((sermon: any) => ({
+              id: sermon.id,
+              t: sermon.title,
+              sp: sermon.preacher || "Pastor",
+              series: sermon.series,
+              d: sermon.sermon_date,
+              l: sermon.media_url,
+              text: sermon.notes,
+              v: "Public",
+            })));
+          }
+
+          if (notificationResult.ok) {
+            setNotifications((notificationJson.records || []).map((notification: any) => ({
+              id: notification.id,
+              t: notification.title,
+              w: notification.created_at ? new Date(notification.created_at).toLocaleString("en-NG", { hour: "2-digit", minute: "2-digit" }) : "Just now",
+              u: notification.is_read === false,
+              body: notification.message,
+              type: notification.notification_type,
+            })));
+          }
+
+          if (dashboardResult.ok) {
+            setDashboardSummary(dashboardJson.summary || null);
+            setActivity((dashboardJson.activity || []).map((item: any, index: number) => ({
+              id: index,
+              t: item.title,
+              w: item.created_at ? new Date(item.created_at).toLocaleString("en-NG", { month: "short", day: "numeric" }) : "Recently",
+              i: item.type === "member" ? "MEM" : item.type === "visitor" ? "VIS" : "NGN",
+            })));
+          }
+        }
+      } catch (error) {
+        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load dashboard data.");
+      }
+    };
+
+    void loadOperationalData();
 
     const loadEvents = async () => {
       try {
@@ -1837,6 +1922,7 @@ export default function ReddoxPortalDashboard() {
             {activeView === "dashboard" && allowedViews.includes("dashboard") && (
               <DashboardView
                 members={members}
+                dashboardSummary={dashboardSummary}
                 sessions={sessions}
                 events={events}
                 giving={giving}
@@ -2113,7 +2199,19 @@ export default function ReddoxPortalDashboard() {
               <SermonsView
                 sermons={sermons}
                 onAddSermon={() => setActiveModal("addSermon")}
-                onRemoveSermon={(idx: any) => {
+                onRemoveSermon={async (idx: any) => {
+                  const sermon = sermons[idx];
+                  if (!sermon?.id) {
+                    setSermons(sermons.filter((_, i) => i !== idx));
+                    showToast("Sermon removed.");
+                    return;
+                  }
+                  const response = await fetch(`/api/sermons?id=${encodeURIComponent(sermon.id)}`, { method: "DELETE" });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not remove sermon.");
+                    return;
+                  }
                   setSermons(sermons.filter((_, i) => i !== idx));
                   showToast("Sermon removed.");
                 }}
@@ -2239,9 +2337,14 @@ export default function ReddoxPortalDashboard() {
                 churchName={currentChurch.n}
                 notifications={notifications}
                 notifPrefs={notifPrefs}
-                onMarkAllRead={() => {
-                  setNotifications((prev) => prev.map((n) => ({ ...n, u: false })));
-                  showToast("All notifications marked as read.");
+                onMarkAllRead={async () => {
+                  const response = await fetch("/api/notifications", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ all: true }),
+                  });
+                  if (response.ok) setNotifications((prev) => prev.map((n) => ({ ...n, u: false })));
+                  showToast(response.ok ? "All notifications marked as read." : "Could not update notifications.");
                 }}
                 onTogglePref={(key: any) => {
                   setNotifPrefs((prev: any) => ({
@@ -2250,10 +2353,14 @@ export default function ReddoxPortalDashboard() {
                   }));
                   showToast("Notification preference updated.");
                 }}
-                onToggleRead={(id: number) => {
-                  setNotifications((prev) =>
-                    prev.map((n) => (n.id === id ? { ...n, u: !n.u } : n))
-                  );
+                onToggleRead={async (id: number) => {
+                  const target = notifications.find((notification: any) => notification.id === id);
+                  const response = await fetch("/api/notifications", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id, is_read: target?.u === true }),
+                  });
+                  if (response.ok) setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, u: false } : n)));
                 }}
                 onDismiss={(id: number) => {
                   setNotifications((prev) => prev.filter((n) => n.id !== id));
@@ -2401,7 +2508,26 @@ export default function ReddoxPortalDashboard() {
         <RecordGivingModal
           members={members}
           onClose={() => setActiveModal(null)}
-          onSave={(gift: any) => {
+          onSave={async (gift: any) => {
+            const member = members.find((item: any) => String(item.id) === String(gift.m));
+            const response = await fetch("/api/finances", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                member_id: gift.m,
+                transaction_type: "income",
+                category: gift.t,
+                amount: gift.a,
+                payment_method: gift.method || "Transfer",
+                transaction_date: new Date().toISOString().slice(0, 10),
+                notes: gift.ref || null,
+              }),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not record giving.");
+              return;
+            }
             setGiving([
               { id: Date.now(), ...gift, w: gift.w || "Nov 07", month: gift.month || "Nov 2026" },
               ...giving,
@@ -2424,8 +2550,25 @@ export default function ReddoxPortalDashboard() {
       {activeModal === "addExpense" && (
         <AddExpenseModal
           onClose={() => setActiveModal(null)}
-          onSave={(exp: any) => {
-            setExpenses([{ id: Date.now(), ...exp, w: exp.w || "Nov 07", month: exp.month || "Nov 2026" }, ...expenses]);
+          onSave={async (exp: any) => {
+            const response = await fetch("/api/finances", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                transaction_type: "expense",
+                category: exp.c,
+                amount: exp.a,
+                payment_method: exp.method || "Transfer",
+                transaction_date: new Date().toISOString().slice(0, 10),
+                notes: exp.n || null,
+              }),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not record expense.");
+              return;
+            }
+            setExpenses([{ id: result.record.id, ...exp, w: exp.w || "Today", month: exp.month || "Nov 2026" }, ...expenses]);
             showToast("Expense recorded successfully.");
             setActiveModal(null);
           }}
@@ -2543,8 +2686,49 @@ export default function ReddoxPortalDashboard() {
       {activeModal === "addSermon" && (
         <AddSermonModal
           onClose={() => setActiveModal(null)}
-          onSave={(sermon: any) => {
-            setSermons([sermon, ...sermons]);
+          onSave={async (sermon: any) => {
+            let mediaUrl = sermon.l || null;
+            if (sermon.pdfData) {
+              const uploadResponse = await fetch("/api/sermons/upload", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ dataUrl: sermon.pdfData, fileName: sermon.pdfName }),
+              });
+              const uploadJson = await uploadResponse.json();
+              if (!uploadResponse.ok) {
+                showToast(uploadJson.error || "Could not upload sermon file.");
+                return;
+              }
+              mediaUrl = uploadJson.publicUrl;
+            }
+
+            const response = await fetch("/api/sermons", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                title: sermon.t,
+                preacher: sermon.sp,
+                series: sermon.series || null,
+                sermon_date: new Date().toISOString().slice(0, 10),
+                notes: sermon.text || null,
+                media_url: mediaUrl,
+              }),
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not add sermon.");
+              return;
+            }
+
+            setSermons([{
+              id: result.record.id,
+              t: result.record.title,
+              sp: result.record.preacher,
+              d: result.record.sermon_date,
+              l: result.record.media_url,
+              text: result.record.notes,
+              v: "Public",
+            }, ...sermons]);
             showToast("Sermon details added.");
             setActiveModal(null);
           }}
@@ -2631,6 +2815,7 @@ export default function ReddoxPortalDashboard() {
    ===================================================================== */
 function DashboardView({
   members,
+  dashboardSummary,
   sessions,
   events,
   giving,
@@ -2651,7 +2836,7 @@ function DashboardView({
     : lastSessionTotal > 0
       ? 100
       : 0;
-  const totalGiving = giving.reduce((acc: number, g: any) => acc + g.a, 0);
+  const totalGiving = dashboardSummary?.income ?? giving.reduce((acc: number, g: any) => acc + g.a, 0);
   const pendingVisitors = visitors.filter(
     (v: any) => v.s === "New" || v.s === "Follow-up due"
   ).length;

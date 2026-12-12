@@ -93,6 +93,15 @@ export async function POST(request: Request) {
       .single();
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+
+    await context.supabase.from("notifications").insert({
+      church_id: context.churchId,
+      title: `New visitor: ${fullName}`,
+      message: "A new first-time visitor was added and needs pastoral follow-up.",
+      notification_type: "visitor",
+      is_read: false,
+    });
+
     return NextResponse.json({ success: true, record: mapVisitor(data) });
   } catch (error) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Invalid request" }, { status: 400 });

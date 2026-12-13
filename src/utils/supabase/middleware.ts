@@ -38,7 +38,7 @@ export const createClient = async (request: NextRequest) => {
   const pathname = request.nextUrl.pathname;
   const protectedRouteNames = [
     "/dashboard", "/members", "/attendance", "/events", "/finances", "/visitors",
-    "/sermons", "/reports", "/staff", "/notifications", "/settings", "/onboarding",
+    "/sermons", "/reports", "/staff", "/notifications", "/settings", "/onboarding", "/church-memory",
   ];
   const protectedRoutes = pathname === "/portal" || pathname.startsWith("/portal/") && pathname !== "/portal/login" || protectedRouteNames.includes(pathname);
 
@@ -71,10 +71,19 @@ export const createClient = async (request: NextRequest) => {
       return NextResponse.redirect(redirectUrl);
     }
 
-    if ((pathname === "/dashboard" || pathname === "/portal" || pathname.startsWith("/portal/")) && !onboardingComplete) {
+    if ((pathname === "/dashboard" || pathname === "/portal" || pathname.startsWith("/portal/") || pathname === "/church-memory") && !onboardingComplete) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = "/onboarding";
       return NextResponse.redirect(redirectUrl);
+    }
+
+    if (pathname === "/church-memory") {
+      const allowed = ["admin", "pastor", "leader", "department_leader", "usher", "finance", "media"];
+      if (!allowed.includes(String(profile?.role || "").toLowerCase())) {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/portal";
+        return NextResponse.redirect(redirectUrl);
+      }
     }
   }
 

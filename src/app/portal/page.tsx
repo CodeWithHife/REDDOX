@@ -392,6 +392,7 @@ const NAV_ITEMS = [
   { id: "visitors", label: "Visitors", icon: "uplus" },
   { id: "sermons", label: "Sermons & Media", icon: "mic" },
   { id: "reports", label: "Reports", icon: "chart" },
+  { id: "church-memory", label: "Church Memory", icon: "book" },
   { id: "staff", label: "Staff & Roles", icon: "shield" },
   { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "settings", label: "Settings", icon: "gear" },
@@ -405,7 +406,7 @@ const ROLE_DEFAULT_VIEWS: Record<string, string[]> = {
   pastor: [...ALL_VIEW_IDS],
   finance: ["dashboard", "finances", "reports", "settings"],
   usher: ["dashboard", "members", "visitors", "events", "attendance", "settings"],
-  media: ["dashboard", "sermons", "events", "settings"],
+  media: ["dashboard", "sermons", "events", "church-memory", "settings"],
   Administrator: ALL_VIEW_IDS,
   Admin: ALL_VIEW_IDS,
   "Resident Pastor": ["dashboard", "members", "attendance", "events", "visitors", "sermons", "reports", "notifications"],
@@ -430,10 +431,13 @@ function getDefaultViewsForRole(role: string): string[] {
   if (isAdminRoleName(role)) return [...ALL_VIEW_IDS];
   if (ROLE_DEFAULT_VIEWS[role]) return [...ROLE_DEFAULT_VIEWS[role]];
   const lower = (role || "").toLowerCase();
-  if (lower.includes("usher") || lower.includes("attend")) return ["attendance", "visitors", "notifications"];
-  if (lower.includes("treas") || lower.includes("finan") || lower.includes("account")) return ["finances", "reports", "notifications"];
-  if (lower.includes("media") || lower.includes("sound") || lower.includes("sermon")) return ["sermons", "events", "notifications"];
-  if (lower.includes("welfare") || lower.includes("visit") || lower.includes("guest")) return ["members", "visitors", "notifications"];
+  if (lower.includes("usher") || lower.includes("attend")) return ["dashboard", "members", "visitors", "events", "attendance", "settings"];
+  if (lower.includes("treas") || lower.includes("finan") || lower.includes("account") || lower.includes("finance")) return ["dashboard", "finances", "reports", "settings"];
+  if (lower.includes("media") || lower.includes("sound") || lower.includes("sermon")) return ["dashboard", "sermons", "events", "church-memory", "settings"];
+  if (lower.includes("leader") || lower.includes("coordinator") || lower.includes("director") || lower.includes("head") || lower.includes("pastor")) {
+    return ["dashboard", "members", "visitors", "events", "attendance", "reports", "church-memory", "notifications", "settings"];
+  }
+  if (lower.includes("welfare") || lower.includes("visit") || lower.includes("guest")) return ["members", "visitors", "church-memory", "notifications"];
   if (lower.includes("event") || lower.includes("protocol")) return ["events", "attendance", "notifications"];
   return ["attendance", "events", "notifications"];
 }
@@ -1384,6 +1388,10 @@ export default function ReddoxPortalDashboard() {
   };
 
   const changeView = (v: string) => {
+    if (v === "church-memory") {
+      router.push("/church-memory");
+      return;
+    }
     if (!allowedViews.includes(v)) {
       showToast(`Your ${effectiveRoleLabel} role does not have access to ${getViewLabel(v)}.`);
       return;
@@ -6239,6 +6247,9 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                 <p>{churchName} &middot; Attendance performance, congregation mix, and stewardship summary</p>
               </div>
               <div className="portal-acts portal-rep-acts">
+                <Link href="/church-memory?tab=reports" className="portal-btn">
+                  Saturday Weekly Report
+                </Link>
                 <div className="portal-rep-range">
                   <button
                     type="button"

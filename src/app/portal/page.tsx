@@ -7198,7 +7198,7 @@ function SettingsView({
           if (churchData && !cancelled) {
             const loaded = {
               churchName: churchData.name || profileData.churchName,
-              denomination: churchData.denomination || profileData.denomination,
+              denomination: profileData.denomination,
               leadPastor: profile.full_name || profileData.leadPastor,
               phone: churchData.phone || profile.phone || profileData.phone,
               contactEmail: authData.user.email || profileData.contactEmail,
@@ -7254,7 +7254,6 @@ function SettingsView({
             name: updated.churchName,
             address: updated.address,
             phone: updated.phone,
-            denomination: updated.denomination,
           })
           .eq("id", linkedChurchId);
         if (churchError) throw churchError;

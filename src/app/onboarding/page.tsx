@@ -296,7 +296,6 @@ export default function OnboardingPage() {
           address: formData.addr,
           city: formData.city,
           phone: formData.phone,
-          denomination,
           currency: "NGN",
           owner_id: userId,
         })

@@ -297,7 +297,6 @@ export default function OnboardingPage() {
           city: formData.city,
           phone: formData.phone,
           currency: "NGN",
-          owner_id: userId,
         })
         .select("id")
         .single();

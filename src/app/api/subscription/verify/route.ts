@@ -1,6 +1,7 @@
 // src/app/api/subscription/verify/route.ts
 import { NextResponse } from "next/server";
 import { PRICING_PLANS, PlanId, BillingCycle, getPlanPrice } from "@/lib/pricingPlans";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 import { ServerSubscription } from "../route";
 
 // Server-side cache of processed references to ensure idempotency and prevent duplicate activation
@@ -8,16 +9,15 @@ const processedReferences = new Map<string, { subscription: ServerSubscription; 
 
 export async function POST(request: Request) {
   try {
+    const context = await getChurchContext();
+    const denied = checkModuleAccess(context, "settings", { leadershipOnly: true });
+    if (denied) return denied;
+
+    const churchId = context.churchId!;
     const body = await request.json();
-    const {
-      reference,
-      churchId = "church-1",
-      churchName = "Grace Chapel",
-      planId,
-      billingCycle,
-      provider = "paystack",
-      demoSecret,
-    } = body;
+    const reference = String(body.reference || "").trim();
+    const churchName = String(body.churchName || "Church Workspace").trim() || "Church Workspace";
+    const { planId, billingCycle } = body;
 
     if (!reference) {
       return NextResponse.json(
@@ -50,54 +50,53 @@ export async function POST(request: Request) {
     const expectedAmount = getPlanPrice(selectedPlan.id, cycle);
 
     // 3. Real Server-Side Verification against Payment Provider
-    // When live credentials (PAYSTACK_SECRET_KEY) are provided, we query Paystack's verify API
     const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+    if (!paystackSecret) {
+      return NextResponse.json(
+        {
+          success: false,
+          status: "failed",
+          error: "Payment verification is not configured on the server.",
+        },
+        { status: 503 }
+      );
+    }
+
     let verified = false;
     let paymentChannel = "Card Payment";
     let failureReason = "";
 
-    if (paystackSecret && !reference.startsWith("DEMO_")) {
-      try {
-        const paystackRes = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${paystackSecret}`,
-            "Content-Type": "application/json",
-          },
-        });
-        const paystackData = await paystackRes.json();
+    try {
+      const paystackRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${paystackSecret}`,
+          "Content-Type": "application/json",
+        },
+      });
+      const paystackData = await paystackRes.json();
 
-        if (paystackData.status && paystackData.data.status === "success") {
-          // Paystack returns amount in Kobo (1 Naira = 100 Kobo)
-          const paidNaira = paystackData.data.amount / 100;
-          if (paidNaira >= expectedAmount) {
-            verified = true;
-            paymentChannel = paystackData.data.channel || "Paystack";
-          } else {
-            failureReason = `Paid amount (₦${paidNaira}) is lower than required plan price (₦${expectedAmount}).`;
-          }
+      if (paystackData.status && paystackData.data?.status === "success") {
+        // Paystack returns amount in Kobo (1 Naira = 100 Kobo)
+        const paidNaira = paystackData.data.amount / 100;
+        if (paidNaira >= expectedAmount) {
+          verified = true;
+          paymentChannel = paystackData.data.channel || "Paystack";
         } else {
-          failureReason = paystackData.message || "Paystack transaction was not successful.";
+          failureReason = `Paid amount (₦${paidNaira}) is lower than required plan price (₦${expectedAmount}).`;
         }
-      } catch (err: any) {
-        return NextResponse.json(
-          {
-            success: false,
-            status: "pending",
-            error: "Could not reach payment provider to verify transaction. Please check back shortly.",
-          },
-          { status: 502 }
-        );
-      }
-    } else {
-      // In development / demo environment without active live credentials:
-      // We check for valid structured demo token to prevent arbitrary activation
-      if (reference.startsWith("RDX_") || reference.startsWith("DEMO_")) {
-        verified = true;
-        paymentChannel = "Paystack Sandbox (Verified)";
       } else {
-        failureReason = "Invalid payment signature or unconfigured payment provider.";
+        failureReason = paystackData.message || "Paystack transaction was not successful.";
       }
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          status: "pending",
+          error: "Could not reach payment provider to verify transaction. Please check back shortly.",
+        },
+        { status: 502 }
+      );
     }
 
     if (!verified) {

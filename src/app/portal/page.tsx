@@ -5,10 +5,18 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth, clearReddoxLocalStorage } from "@/context/AuthContext";
 import { createClient } from "@/utils/supabase/client";
 import { parseMemberSpreadsheet } from "@/lib/spreadsheetParser";
+import {
+  ALL_VIEW_IDS,
+  isAdminRoleName,
+  getDefaultViewsForRole,
+  resolveAllowedViews,
+} from "@/lib/rbac";
 import "./portal-dashboard.css";
+
+const PORTAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // SVG Icon Helper
 function SvgIcon({ name, className = "portal-i" }: { name: string; className?: string }) {
@@ -399,50 +407,6 @@ const NAV_ITEMS = [
   { id: "settings", label: "Settings", icon: "gear" },
 ];
 
-const ALL_VIEW_IDS = NAV_ITEMS.map((item) => item.id);
-const NON_ADMIN_VIEW_IDS = NAV_ITEMS.filter((item) => item.id !== "staff" && item.id !== "settings").map((item) => item.id);
-
-const ROLE_DEFAULT_VIEWS: Record<string, string[]> = {
-  admin: [...ALL_VIEW_IDS],
-  pastor: [...ALL_VIEW_IDS],
-  finance: ["dashboard", "finances", "reports", "settings"],
-  usher: ["dashboard", "members", "visitors", "events", "attendance", "settings"],
-  media: ["dashboard", "sermons", "events", "church-memory", "settings"],
-  Administrator: ALL_VIEW_IDS,
-  Admin: ALL_VIEW_IDS,
-  "Resident Pastor": ["dashboard", "members", "attendance", "events", "visitors", "sermons", "reports", "notifications"],
-  "Associate Pastor": ["dashboard", "members", "attendance", "events", "visitors", "sermons", "notifications"],
-  "Youth Pastor": ["members", "attendance", "events", "visitors", "notifications"],
-  Leader: ["members", "attendance", "events", "notifications"],
-  Treasurer: ["finances", "reports", "notifications"],
-  Usher: ["attendance", "visitors", "notifications"],
-  "Head Usher": ["attendance", "visitors", "reports", "notifications"],
-  "Choir Director": ["members", "attendance", "events", "notifications"],
-  "Media & Sound Director": ["sermons", "events", "notifications"],
-  "Sunday School Teacher": ["members", "attendance", "events", "notifications"],
-  "Welfare Coordinator": ["members", "visitors", "notifications"],
-};
-
-function isAdminRoleName(role: string) {
-  const r = (role || "").trim().toLowerCase();
-  return r === "administrator" || r === "admin" || r === "primary admin" || r === "general admin";
-}
-
-function getDefaultViewsForRole(role: string): string[] {
-  if (isAdminRoleName(role)) return [...ALL_VIEW_IDS];
-  if (ROLE_DEFAULT_VIEWS[role]) return [...ROLE_DEFAULT_VIEWS[role]];
-  const lower = (role || "").toLowerCase();
-  if (lower.includes("usher") || lower.includes("attend")) return ["dashboard", "members", "visitors", "events", "attendance", "settings"];
-  if (lower.includes("treas") || lower.includes("finan") || lower.includes("account") || lower.includes("finance")) return ["dashboard", "finances", "reports", "settings"];
-  if (lower.includes("media") || lower.includes("sound") || lower.includes("sermon")) return ["dashboard", "sermons", "events", "church-memory", "settings"];
-  if (lower.includes("leader") || lower.includes("coordinator") || lower.includes("director") || lower.includes("head") || lower.includes("pastor")) {
-    return ["dashboard", "members", "visitors", "events", "attendance", "reports", "church-memory", "notifications", "settings"];
-  }
-  if (lower.includes("welfare") || lower.includes("visit") || lower.includes("guest")) return ["members", "visitors", "church-memory", "notifications"];
-  if (lower.includes("event") || lower.includes("protocol")) return ["events", "attendance", "notifications"];
-  return ["attendance", "events", "notifications"];
-}
-
 function getViewLabel(id: string) {
   return NAV_ITEMS.find((n) => n.id === id)?.label || id;
 }
@@ -509,11 +473,13 @@ function formatFileSize(bytes: number) {
 
 export default function ReddoxPortalDashboard() {
   const router = useRouter();
-  const { user, logout, updateCurrentUser } = useAuth();
+  const { user, loading: authLoading, logout, updateCurrentUser, refreshUser } = useAuth();
 
   // Navigation & View State
   const [activeView, setActiveView] = useState("dashboard");
   const [churchIndex, setChurchIndex] = useState(0);
+  const [activeChurchId, setActiveChurchId] = useState<string | null>(null);
+  const [profileAllowedViews, setProfileAllowedViews] = useState<string[] | null>(null);
   const [activeDropdown, setActiveDropdown] = useState<string>("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
@@ -525,15 +491,15 @@ export default function ReddoxPortalDashboard() {
   const [memberPage, setMemberPage] = useState(1);
   const [financeTab, setFinanceTab] = useState<"give" | "exp">("give");
 
-  // Single General Admin Workspace by default after login/signup
+  // Workspace starts with empty role until hydrated from Supabase profiles
   const [churches, setChurches] = useState([
-    { n: "Grace Chapel", r: "General Admin" },
+    { n: "Church Workspace", r: "" },
   ]);
 
-  // Data Collections — 100% Dynamic, zero dummy data, synced to localStorage
+  // Data Collections — 100% Dynamic, zero dummy data, namespaced per churchId
   const [members, setMembers] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
-  const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [events, setEvents] = useState<any[]>([]);
   const [giving, setGiving] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -572,68 +538,114 @@ export default function ReddoxPortalDashboard() {
     existingAccount: boolean;
   } | null>(null);
 
-  // Hydrate data from localStorage on mount
+  // Sync activeChurchId, real role, and allowedViews from AuthContext when available
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const storedMembers = localStorage.getItem("reddox_members");
-        if (storedMembers) setMembers(JSON.parse(storedMembers));
-
-        const storedSessions = localStorage.getItem("reddox_sessions");
-        if (storedSessions) {
-          const parsed = JSON.parse(storedSessions);
-          setSessions(parsed);
-          if (parsed.length > 0) setCurrentSessionId(parsed[0].id);
-        }
-
-        const storedEvents = localStorage.getItem("reddox_events");
-        if (storedEvents) setEvents(JSON.parse(storedEvents));
-
-        const storedGiving = localStorage.getItem("reddox_giving");
-        if (storedGiving) setGiving(JSON.parse(storedGiving));
-
-        const storedExpenses = localStorage.getItem("reddox_expenses");
-        if (storedExpenses) setExpenses(JSON.parse(storedExpenses));
-
-        const storedVisitors = localStorage.getItem("reddox_visitors");
-        if (storedVisitors) setVisitors(JSON.parse(storedVisitors));
-
-        const storedSermons = localStorage.getItem("reddox_sermons");
-        if (storedSermons) setSermons(JSON.parse(storedSermons));
-
-        const storedStaff = localStorage.getItem("reddox_staff");
-        if (storedStaff) setStaff(JSON.parse(storedStaff));
-
-        const storedNotifs = localStorage.getItem("reddox_notifications");
-        if (storedNotifs) setNotifications(JSON.parse(storedNotifs));
-
-        const storedAct = localStorage.getItem("reddox_activity");
-        if (storedAct) setActivity(JSON.parse(storedAct));
-      } catch (err) {
-        console.error("Error reading portal data from localStorage:", err);
-      }
-      setIsDataLoaded(true);
+    if (user?.churchId && !activeChurchId) {
+      setActiveChurchId(user.churchId);
     }
-  }, []);
+    if (user) {
+      const resolvedRole = user.roleLabel || user.rawRole || "";
+      setChurches((prev) => [
+        {
+          n: user.churchName || prev[0]?.n || "Church Workspace",
+          r: resolvedRole || prev[0]?.r || "",
+        },
+      ]);
+      if (Array.isArray(user.allowedViews) && user.allowedViews.length > 0) {
+        setProfileAllowedViews(user.allowedViews);
+      }
+    }
+  }, [user, activeChurchId]);
+
+  // Hydrate church-scoped cache once activeChurchId is known (never bleed across churches)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!activeChurchId) {
+      setIsDataLoaded(true);
+      return;
+    }
+
+    const ns = (key: string) => `reddox_${activeChurchId}_${key}`;
+    try {
+      const storedMembers = localStorage.getItem(ns("members"));
+      if (storedMembers) setMembers((prev) => (prev.length ? prev : JSON.parse(storedMembers)));
+
+      const storedSessions = localStorage.getItem(ns("sessions"));
+      if (storedSessions) {
+        const parsed = JSON.parse(storedSessions);
+        setSessions((prev) => {
+          if (prev.length) return prev;
+          if (parsed.length > 0 && !currentSessionId) setCurrentSessionId(String(parsed[0].id));
+          return parsed;
+        });
+      }
+
+      const storedEvents = localStorage.getItem(ns("events"));
+      if (storedEvents) setEvents((prev) => (prev.length ? prev : JSON.parse(storedEvents)));
+
+      const storedGiving = localStorage.getItem(ns("giving"));
+      if (storedGiving) setGiving((prev) => (prev.length ? prev : JSON.parse(storedGiving)));
+
+      const storedExpenses = localStorage.getItem(ns("expenses"));
+      if (storedExpenses) setExpenses((prev) => (prev.length ? prev : JSON.parse(storedExpenses)));
+
+      const storedVisitors = localStorage.getItem(ns("visitors"));
+      if (storedVisitors) setVisitors((prev) => (prev.length ? prev : JSON.parse(storedVisitors)));
+
+      const storedSermons = localStorage.getItem(ns("sermons"));
+      if (storedSermons) setSermons((prev) => (prev.length ? prev : JSON.parse(storedSermons)));
+
+      const storedStaff = localStorage.getItem(ns("staff"));
+      if (storedStaff) setStaff((prev) => (prev.length ? prev : JSON.parse(storedStaff)));
+
+      const storedNotifs = localStorage.getItem(ns("notifications"));
+      if (storedNotifs) setNotifications((prev) => (prev.length ? prev : JSON.parse(storedNotifs)));
+
+      const storedAct = localStorage.getItem(ns("activity"));
+      if (storedAct) setActivity((prev) => (prev.length ? prev : JSON.parse(storedAct)));
+    } catch (err) {
+      console.error("Error reading church-scoped portal cache:", err);
+    }
+    setIsDataLoaded(true);
+  }, [activeChurchId]);
 
   useEffect(() => {
+    if (authLoading || pendingInvite) return;
     let cancelled = false;
+
+    const effectiveAllowed: string[] = scopedSession?.allowedViews?.length
+      ? scopedSession.allowedViews
+      : user?.allowedViews?.length
+        ? user.allowedViews
+        : [...ALL_VIEW_IDS];
+
+    const hasMod = (mod: string) =>
+      isAdminRoleName(user?.rawRole) || effectiveAllowed.includes(mod);
 
     const loadOperationalData = async () => {
       try {
         const [financeResult, sermonResult, notificationResult, dashboardResult] = await Promise.all([
-          fetch("/api/finances", { cache: "no-store" }),
-          fetch("/api/sermons", { cache: "no-store" }),
-          fetch("/api/notifications", { cache: "no-store" }),
+          hasMod("finances") || hasMod("reports")
+            ? fetch("/api/finances", { cache: "no-store" })
+            : Promise.resolve(null),
+          hasMod("sermons")
+            ? fetch("/api/sermons", { cache: "no-store" })
+            : Promise.resolve(null),
+          hasMod("notifications")
+            ? fetch("/api/notifications", { cache: "no-store" })
+            : Promise.resolve(null),
           fetch("/api/dashboard", { cache: "no-store" }),
         ]);
 
         const [financeJson, sermonJson, notificationJson, dashboardJson] = await Promise.all([
-          financeResult.json(), sermonResult.json(), notificationResult.json(), dashboardResult.json(),
+          financeResult ? financeResult.json() : Promise.resolve(null),
+          sermonResult ? sermonResult.json() : Promise.resolve(null),
+          notificationResult ? notificationResult.json() : Promise.resolve(null),
+          dashboardResult.json(),
         ]);
 
         if (!cancelled) {
-          if (financeResult.ok) {
+          if (financeResult?.ok && financeJson) {
             setGiving((financeJson.records || []).filter((record: any) => record.transaction_type === "income").map((record: any) => ({
               id: record.id,
               d: record.transaction_date,
@@ -659,7 +671,7 @@ export default function ReddoxPortalDashboard() {
             })));
           }
 
-          if (sermonResult.ok) {
+          if (sermonResult?.ok && sermonJson) {
             setSermons((sermonJson.records || []).map((sermon: any) => ({
               id: sermon.id,
               t: sermon.title,
@@ -672,7 +684,7 @@ export default function ReddoxPortalDashboard() {
             })));
           }
 
-          if (notificationResult.ok) {
+          if (notificationResult?.ok && notificationJson) {
             setNotifications((notificationJson.records || []).map((notification: any) => ({
               id: notification.id,
               t: notification.title,
@@ -684,8 +696,20 @@ export default function ReddoxPortalDashboard() {
           }
 
           if (dashboardResult.ok) {
-            if (dashboardJson.church?.name) {
-              setChurches((prev) => [{ n: dashboardJson.church.name, r: prev[0]?.r || "General Admin" }]);
+            if (dashboardJson.church?.id) {
+              setActiveChurchId(dashboardJson.church.id);
+            }
+            const serverRole = dashboardJson.profile?.roleLabel || dashboardJson.profile?.role || "";
+            if (dashboardJson.church?.name || serverRole) {
+              setChurches((prev) => [
+                {
+                  n: dashboardJson.church?.name || prev[0]?.n || "Church Workspace",
+                  r: serverRole || prev[0]?.r || "",
+                },
+              ]);
+            }
+            if (Array.isArray(dashboardJson.profile?.allowedViews) && dashboardJson.profile.allowedViews.length > 0) {
+              setProfileAllowedViews(dashboardJson.profile.allowedViews);
             }
             setDashboardSummary(dashboardJson.summary || null);
             setActivity((dashboardJson.activity || []).map((item: any, index: number) => ({
@@ -704,8 +728,10 @@ export default function ReddoxPortalDashboard() {
     void loadOperationalData();
 
     const loadEvents = async () => {
+      if (!hasMod("events") && !hasMod("attendance") && !hasMod("reports")) return;
       try {
         const response = await fetch("/api/events", { cache: "no-store" });
+        if (response.status === 403) return;
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Could not load events.");
         if (cancelled) return;
@@ -754,26 +780,34 @@ export default function ReddoxPortalDashboard() {
       setDirectoryError("");
 
       try {
+        const canFetchMembers = hasMod("members") || hasMod("attendance") || hasMod("finances") || hasMod("reports");
+        const canFetchVisitors = hasMod("visitors") || hasMod("attendance") || hasMod("reports");
+        const canFetchStaff = isAdminRoleName(user?.rawRole) || hasMod("staff");
+
         const [membersResult, visitorsResult, staffResult] = await Promise.all([
-          fetch("/api/members", { cache: "no-store" }),
-          fetch("/api/visitors", { cache: "no-store" }),
-          fetch("/api/staff", { cache: "no-store" }),
+          canFetchMembers ? fetch("/api/members", { cache: "no-store" }) : Promise.resolve(null),
+          canFetchVisitors ? fetch("/api/visitors", { cache: "no-store" }) : Promise.resolve(null),
+          canFetchStaff ? fetch("/api/staff", { cache: "no-store" }) : Promise.resolve(null),
         ]);
 
         const [membersJson, visitorsJson, staffJson] = await Promise.all([
-          membersResult.json(),
-          visitorsResult.json(),
-          staffResult.json(),
+          membersResult ? membersResult.json() : Promise.resolve(null),
+          visitorsResult ? visitorsResult.json() : Promise.resolve(null),
+          staffResult ? staffResult.json() : Promise.resolve(null),
         ]);
 
-        if (!membersResult.ok || !visitorsResult.ok || !staffResult.ok) {
-          throw new Error(membersJson.error || visitorsJson.error || staffJson.error || "Could not load directory data.");
+        if (
+          (membersResult && !membersResult.ok && membersResult.status !== 403) ||
+          (visitorsResult && !visitorsResult.ok && visitorsResult.status !== 403) ||
+          (staffResult && !staffResult.ok && staffResult.status !== 403)
+        ) {
+          throw new Error(membersJson?.error || visitorsJson?.error || staffJson?.error || "Could not load directory data.");
         }
 
         if (!cancelled) {
-          setMembers(membersJson.records || []);
-          setVisitors(visitorsJson.records || []);
-          setStaff(staffJson.records || []);
+          if (membersResult?.ok && membersJson) setMembers(membersJson.records || []);
+          if (visitorsResult?.ok && visitorsJson) setVisitors(visitorsJson.records || []);
+          if (staffResult?.ok && staffJson) setStaff(staffJson.records || []);
         }
       } catch (error) {
         if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load directory data.");
@@ -786,307 +820,218 @@ export default function ReddoxPortalDashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authLoading, pendingInvite, user?.id]);
 
   useEffect(() => {
-    if (!currentSessionId) return;
+    if (!currentSessionId || !PORTAL_UUID_RE.test(String(currentSessionId))) return;
 
     let cancelled = false;
-    const loadAttendance = async () => {
+    const pullAttendanceFromSupabase = async () => {
       try {
-        const response = await fetch(`/api/attendance?eventId=${encodeURIComponent(String(currentSessionId))}`, { cache: "no-store" });
+        const response = await fetch(
+          `/api/attendance?eventId=${encodeURIComponent(String(currentSessionId))}`,
+          { cache: "no-store" }
+        );
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Could not load attendance.");
+        if (!response.ok || !result?.success) {
+          throw new Error(result?.error || "Could not load attendance.");
+        }
         if (cancelled) return;
 
-        const records = result.records || [];
-        setSessions((previous) => previous.map((session: any) => session.id === currentSessionId
-          ? {
-              ...session,
-              p: records.filter((record: any) => record.member_id).map((record: any) => record.member_id),
-              visitors: records.filter((record: any) => record.visitor_id).map((record: any) => ({ id: record.visitor_id, d: record.checked_in_at })),
+        const records: any[] = result.records || [];
+        const remoteMembers: any[] = result.members || [];
+        const remoteVisitors: any[] = result.visitors || [];
+
+        const memberById = new Map<string, any>();
+        for (const m of remoteMembers) memberById.set(String(m.id), m);
+
+        const visitorById = new Map<string, any>();
+        for (const v of remoteVisitors) visitorById.set(String(v.id), v);
+
+        const manualIds: string[] = [];
+        const qrScans: any[] = [];
+        const sessionVisitors: any[] = [];
+
+        for (const rec of records) {
+          const timeStr = rec.checked_in_at
+            ? new Date(rec.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            : "Logged";
+
+          if (rec.member_id) {
+            const mem = memberById.get(String(rec.member_id));
+            if (rec.check_in_method === "qr") {
+              qrScans.push({
+                id: rec.id,
+                memberId: rec.member_id,
+                name: mem?.full_name || "Member",
+                dept: mem?.department || "General",
+                phone: mem?.phone || "",
+                time: timeStr,
+                device: "QR Live Check-In",
+              });
+            } else {
+              manualIds.push(rec.member_id);
             }
-          : session));
+          } else if (rec.visitor_id) {
+            const vis = visitorById.get(String(rec.visitor_id));
+            if (vis) {
+              sessionVisitors.push({
+                id: vis.id,
+                attendanceId: rec.id,
+                n: vis.full_name,
+                ph: vis.phone || "—",
+                w: vis.invited_by || "QR Live Check-In",
+                nt: vis.notes || "",
+                tm: timeStr,
+                d: vis.visit_date || "Today",
+                s:
+                  vis.follow_up_status === "contacted"
+                    ? "Contacted"
+                    : vis.follow_up_status === "converted"
+                      ? "Converted"
+                      : "New",
+              });
+            }
+          }
+        }
+
+        setSessions((previous) =>
+          previous.map((session: any) =>
+            String(session.id) === String(currentSessionId)
+              ? {
+                  ...session,
+                  p: manualIds,
+                  qrScans,
+                  visitors: sessionVisitors,
+                }
+              : session
+          )
+        );
+
+        if (remoteMembers.length > 0) {
+          setMembers((prev) => {
+            const mapped = remoteMembers.map((m: any) => ({
+              id: m.id,
+              n: m.full_name,
+              e: m.email || "—",
+              ph: m.phone || "—",
+              d: m.department || "General",
+              j: new Date().getFullYear(),
+              status: "active",
+            }));
+            const existingIds = new Set(prev.map((x: any) => String(x.id)));
+            const added = mapped.filter((x) => !existingIds.has(String(x.id)));
+            return added.length > 0 ? [...added, ...prev] : prev;
+          });
+        }
+
+        if (remoteVisitors.length > 0) {
+          setVisitors((prev) => {
+            const existingIds = new Set(prev.map((v: any) => String(v.id)));
+            const added = remoteVisitors
+              .filter((v: any) => !existingIds.has(String(v.id)))
+              .map((v: any) => ({
+                id: v.id,
+                n: v.full_name,
+                d: v.visit_date
+                  ? new Date(`${v.visit_date}T12:00:00`).toLocaleString("en", {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })
+                  : "Today",
+                w: v.invited_by || "Unassigned",
+                s:
+                  v.follow_up_status === "contacted"
+                    ? "Contacted"
+                    : v.follow_up_status === "converted"
+                      ? "Converted"
+                      : "New",
+                nt: v.notes || "",
+                ph: v.phone || "",
+                email: v.email || "",
+                dob: v.date_of_birth || "",
+              }));
+            return added.length > 0 ? [...added, ...prev] : prev;
+          });
+        }
       } catch (error) {
         console.error("Could not load attendance:", error);
       }
     };
 
-    void loadAttendance();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentSessionId]);
-
-  // Persist data collections to localStorage whenever they change
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_members", JSON.stringify(members));
-    }
-  }, [members, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_sessions", JSON.stringify(sessions));
-    }
-  }, [sessions, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_events", JSON.stringify(events));
-    }
-  }, [events, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_giving", JSON.stringify(giving));
-    }
-  }, [giving, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_expenses", JSON.stringify(expenses));
-    }
-  }, [expenses, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_visitors", JSON.stringify(visitors));
-    }
-  }, [visitors, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_sermons", JSON.stringify(sermons));
-    }
-  }, [sermons, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_staff", JSON.stringify(staff));
-    }
-  }, [staff, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_notifications", JSON.stringify(notifications));
-    }
-  }, [notifications, isDataLoaded]);
-
-  useEffect(() => {
-    if (isDataLoaded && typeof window !== "undefined") {
-      localStorage.setItem("reddox_activity", JSON.stringify(activity));
-    }
-  }, [activity, isDataLoaded]);
-
-  // Real-time sync with /portal/checkin (localStorage + BroadcastChannel + /api/attendance)
-  useEffect(() => {
-    if (!isDataLoaded || typeof window === "undefined") return;
-
-    const reloadFromStorage = () => {
-      try {
-        const storedSessions = localStorage.getItem("reddox_sessions");
-        if (storedSessions) setSessions(JSON.parse(storedSessions));
-
-        const storedVisitors = localStorage.getItem("reddox_visitors");
-        if (storedVisitors) setVisitors(JSON.parse(storedVisitors));
-
-        const storedNotifs = localStorage.getItem("reddox_notifications");
-        if (storedNotifs) setNotifications(JSON.parse(storedNotifs));
-
-        const storedAct = localStorage.getItem("reddox_activity");
-        if (storedAct) setActivity(JSON.parse(storedAct));
-      } catch {
-        // ignore storage parse errors
-      }
-    };
-
-    const handleStorage = (e: StorageEvent) => {
-      if (
-        !e.key ||
-        e.key === "reddox_sessions" ||
-        e.key === "reddox_visitors" ||
-        e.key === "reddox_notifications" ||
-        e.key === "reddox_activity"
-      ) {
-        reloadFromStorage();
-      }
-    };
-
-    window.addEventListener("storage", handleStorage);
-    window.addEventListener("focus", reloadFromStorage);
-
-    let bc: BroadcastChannel | null = null;
-    if (typeof BroadcastChannel !== "undefined") {
-      bc = new BroadcastChannel("reddox_attendance_sync");
-      bc.onmessage = () => reloadFromStorage();
-    }
-
-    return () => {
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener("focus", reloadFromStorage);
-      bc?.close();
-    };
-  }, [isDataLoaded]);
-
-  // Sync active session metadata + roster to /api/attendance
-  useEffect(() => {
-    if (!isDataLoaded || typeof window === "undefined" || !currentSessionId) return;
-
-    const activeSess = sessions.find((s: any) => s.id === currentSessionId) || sessions[0];
-    if (!activeSess) return;
-
-    const activeChurchName = churches[churchIndex]?.n || "Grace Chapel";
-
-    fetch("/api/attendance", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "sync",
-        sessionId: String(activeSess.id),
-        churchName: activeChurchName,
-        category: activeSess.category || "Sunday Celebration Service",
-        title: activeSess.n || activeSess.category || "Sunday Celebration Service",
-        date: activeSess.d || "Today",
-        time: activeSess.time,
-        members: members.slice(0, 500).map((m: any) => ({
-          id: m.id,
-          n: m.n,
-          d: m.d,
-          ph: m.ph,
-        })),
-      }),
-    }).catch(() => { });
-  }, [isDataLoaded, currentSessionId, members, churches, churchIndex, sessions.length]);
-
-  // Poll /api/attendance & merge cross-device live-link check-ins
-  useEffect(() => {
-    if (!isDataLoaded || typeof window === "undefined" || !currentSessionId) return;
-
-    const pullRemoteRecords = () => {
-      fetch(`/api/attendance?sessionId=${encodeURIComponent(String(currentSessionId))}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!data?.success || !Array.isArray(data.records) || data.records.length === 0) {
-            return;
-          }
-          const remoteRecords = data.records as any[];
-          const newlyAddedVisitors: any[] = [];
-          const newlyAddedActivity: any[] = [];
-
-          setSessions((prev: any[]) => {
-            let changed = false;
-            const next = prev.map((s: any) => {
-              if (String(s.id) !== String(currentSessionId)) return s;
-              const curScans = Array.isArray(s.qrScans) ? [...s.qrScans] : [];
-              const curP = Array.isArray(s.p) ? [...s.p] : [];
-              const curVis = Array.isArray(s.visitors) ? [...s.visitors] : [];
-              let sessionMutated = false;
-
-              for (const rec of remoteRecords) {
-                if (rec.mode === "member") {
-                  const alreadyScan = curScans.some(
-                    (q: any) =>
-                      q.id === rec.id ||
-                      (rec.memberId !== undefined && q.memberId === rec.memberId) ||
-                      q.name?.toLowerCase() === rec.name?.toLowerCase()
-                  );
-                  if (!alreadyScan) {
-                    curScans.unshift({
-                      id: rec.id,
-                      memberId: rec.memberId,
-                      name: rec.name,
-                      dept: rec.dept || "General",
-                      phone: rec.phone || "",
-                      time: rec.time || "Just now",
-                      device: rec.device || "Live Check-In Link",
-                    });
-                    newlyAddedActivity.push({
-                      t: `${rec.name} checked in via QR form (${s.category || "Service"})`,
-                      w: "Just now",
-                      i: getInitials(rec.name || "M"),
-                    });
-                    sessionMutated = true;
-                  }
-                  if (rec.memberId !== undefined && !curP.includes(rec.memberId)) {
-                    curP.push(rec.memberId);
-                    sessionMutated = true;
-                  }
-                } else if (rec.mode === "visitor") {
-                  const alreadyVis = curVis.some(
-                    (v: any) =>
-                      String(v.id) === String(rec.id) ||
-                      (v.n?.toLowerCase() === rec.name?.toLowerCase() && v.ph === rec.phone)
-                  );
-                  if (!alreadyVis) {
-                    const newVis = {
-                      id: rec.id,
-                      n: rec.name,
-                      ph: rec.phone || "—",
-                      g: rec.gender || "Female",
-                      w: rec.invitedBy || "Live Check-In Link",
-                      dept: rec.dept || "General",
-                      nt: rec.notes || "Checked in via Live Attendance Link",
-                      tm: rec.time || "Just now",
-                      d: s.d || "Today",
-                      serviceCategory: s.category || "Sunday Celebration Service",
-                      s: "New",
-                    };
-                    curVis.unshift(newVis);
-                    newlyAddedVisitors.push(newVis);
-                    newlyAddedActivity.push({
-                      t: `${rec.name} checked in as first-time visitor (${s.category || "Service"})`,
-                      w: "Just now",
-                      i: getInitials(rec.name || "V"),
-                    });
-                    sessionMutated = true;
-                  }
-                }
-              }
-
-              if (!sessionMutated) return s;
-              changed = true;
-              return { ...s, qrScans: curScans, p: curP, visitors: curVis };
-            });
-            return changed ? next : prev;
-          });
-
-          if (newlyAddedVisitors.length > 0) {
-            setVisitors((prev: any[]) => {
-              const merged = [...prev];
-              for (const v of newlyAddedVisitors) {
-                if (!merged.some((existing) => String(existing.id) === String(v.id))) {
-                  merged.unshift(v);
-                }
-              }
-              return merged;
-            });
-          }
-
-          if (newlyAddedActivity.length > 0) {
-            setActivity((prev: any[]) => {
-              const merged = [...prev];
-              for (const act of newlyAddedActivity) {
-                if (!merged.some((existing) => existing.t === act.t)) {
-                  merged.unshift(act);
-                }
-              }
-              return merged;
-            });
-          }
-        })
-        .catch(() => { });
-    };
-
-    pullRemoteRecords();
+    void pullAttendanceFromSupabase();
     const pollId =
       activeView === "attendance" || activeView === "dashboard"
-        ? window.setInterval(pullRemoteRecords, 3000)
+        ? window.setInterval(() => void pullAttendanceFromSupabase(), 4000)
         : null;
+
     return () => {
+      cancelled = true;
       if (pollId !== null) window.clearInterval(pollId);
     };
-  }, [isDataLoaded, currentSessionId, activeView]);
+  }, [currentSessionId, activeView]);
+
+  // Persist data collections to church-scoped localStorage whenever they change
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_members`, JSON.stringify(members));
+    }
+  }, [members, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_sessions`, JSON.stringify(sessions));
+    }
+  }, [sessions, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_events`, JSON.stringify(events));
+    }
+  }, [events, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_giving`, JSON.stringify(giving));
+    }
+  }, [giving, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_expenses`, JSON.stringify(expenses));
+    }
+  }, [expenses, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_visitors`, JSON.stringify(visitors));
+    }
+  }, [visitors, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_sermons`, JSON.stringify(sermons));
+    }
+  }, [sermons, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_staff`, JSON.stringify(staff));
+    }
+  }, [staff, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_notifications`, JSON.stringify(notifications));
+    }
+  }, [notifications, isDataLoaded, activeChurchId]);
+
+  useEffect(() => {
+    if (isDataLoaded && activeChurchId && typeof window !== "undefined") {
+      localStorage.setItem(`reddox_${activeChurchId}_activity`, JSON.stringify(activity));
+    }
+  }, [activity, isDataLoaded, activeChurchId]);
 
 
 
@@ -1115,7 +1060,7 @@ export default function ReddoxPortalDashboard() {
         try {
           const parsed = JSON.parse(savedProfile);
           if (parsed.churchName) {
-            setChurches([{ n: parsed.churchName, r: "General Admin" }]);
+            setChurches((prev) => [{ n: parsed.churchName, r: prev[0]?.r || "" }]);
           }
         } catch (e) {
           // fallback
@@ -1184,60 +1129,52 @@ export default function ReddoxPortalDashboard() {
         const invName = urlParams.get("name") || "Team Member";
         const invEmail = urlParams.get("email") || "";
         const invPhone = urlParams.get("phone") || "";
-        const invChurch = urlParams.get("church") || "Grace Chapel";
+        const invChurch = urlParams.get("church") || "Church Workspace";
         const rawMods = urlParams.get("modules") || "";
         const parsedMods = rawMods
-          ? rawMods.split(",").map((m) => m.trim()).filter((m) => ALL_VIEW_IDS.includes(m))
+          ? rawMods.split(",").map((m) => m.trim()).filter((m) => (ALL_VIEW_IDS as readonly string[]).includes(m))
           : [];
-        const allowed = isAdminRoleName(invRole)
+        const fallbackAllowed = isAdminRoleName(invRole)
           ? [...ALL_VIEW_IDS]
           : parsedMods.length > 0
             ? parsedMods
             : getDefaultViewsForRole(invRole);
 
-        let existingAccounts: any[] = [];
-        try {
-          const rawAccounts = localStorage.getItem("reddox_staff_accounts");
-          if (rawAccounts) existingAccounts = JSON.parse(rawAccounts);
-        } catch { }
+        // Set immediate fallback invite UI, then hydrate authoritative details from Supabase
+        setPendingInvite({
+          inviteId: invId,
+          name: invName,
+          email: invEmail,
+          phone: invPhone,
+          role: invRole,
+          churchName: invChurch,
+          allowedViews: fallbackAllowed,
+          existingAccount: false,
+        });
 
-        const matchedAccount = existingAccounts.find(
-          (acc: any) =>
-            (invId && acc.inviteId === invId) ||
-            (invEmail && acc.email?.toLowerCase() === invEmail.toLowerCase())
-        );
-
-        let activeScoped: any = null;
-        try {
-          const savedScoped = localStorage.getItem("reddox_scoped_staff_session");
-          if (savedScoped) activeScoped = JSON.parse(savedScoped);
-        } catch { }
-
-        if (
-          matchedAccount &&
-          activeScoped &&
-          activeScoped.email?.toLowerCase() === matchedAccount.email?.toLowerCase() &&
-          activeScoped.role === invRole
-        ) {
-          // Already created an account and actively signed into this invited workspace
-          setScopedSession(activeScoped);
-          if (invChurch) {
-            setChurches((prev) => [{ n: invChurch, r: isAdminRoleName(invRole) ? "Admin" : invRole }, ...prev.slice(1)]);
-          }
-          setActiveView(allowed[0] || "attendance");
-        } else {
-          // First-time invite link entry (or returning without active session): require account setup / sign-in before entering dedicated workspace
-          setPendingInvite({
-            inviteId: invId,
-            name: invName,
-            email: invEmail,
-            phone: invPhone,
-            role: invRole,
-            churchName: invChurch,
-            allowedViews: allowed,
-            existingAccount: Boolean(matchedAccount),
-          });
-        }
+        fetch(`/api/staff?inviteId=${encodeURIComponent(invId)}`, { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.success && data.invite) {
+              const serverInv = data.invite;
+              const serverAllowed = isAdminRoleName(serverInv.role)
+                ? [...ALL_VIEW_IDS]
+                : serverInv.allowedViews?.length
+                  ? serverInv.allowedViews
+                  : getDefaultViewsForRole(serverInv.role);
+              setPendingInvite({
+                inviteId: serverInv.inviteId || invId,
+                name: serverInv.name || invName,
+                email: serverInv.email || invEmail,
+                phone: serverInv.phone || invPhone,
+                role: serverInv.role || invRole,
+                churchName: serverInv.churchName || invChurch,
+                allowedViews: serverAllowed,
+                existingAccount: Boolean(serverInv.existingAccount),
+              });
+            }
+          })
+          .catch(() => { });
       } else {
         const savedScoped = localStorage.getItem("reddox_scoped_staff_session");
         if (savedScoped) {
@@ -1278,65 +1215,44 @@ export default function ReddoxPortalDashboard() {
   }, []);
 
   const currentChurch = churches[churchIndex] || churches[0];
+  const resolvedRole = currentChurch.r || user?.roleLabel || user?.rawRole || "Member";
   const effectiveRoleLabel = scopedSession
     ? scopedSession.role
-    : isAdminRoleName(currentChurch.r)
+    : isAdminRoleName(resolvedRole)
       ? "General Admin"
-      : currentChurch.r;
+      : resolvedRole;
   const isAdminAccess = scopedSession
     ? isAdminRoleName(scopedSession.role)
-    : isAdminRoleName(currentChurch.r);
+    : isAdminRoleName(resolvedRole);
 
   // Sync invited staff & newly created worker workspaces from /api/staff so Admin reflects acceptances immediately
   useEffect(() => {
-    if (!isDataLoaded || typeof window === "undefined") return;
-    const churchTitle = currentChurch?.n || "Grace Chapel";
+    if (!isDataLoaded || authLoading || typeof window === "undefined" || pendingInvite || !isAdminAccess) return;
     const syncStaffRemote = () => {
-      fetch(`/api/staff?church=${encodeURIComponent(churchTitle)}`)
+      fetch("/api/staff", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           const remote: any[] = data?.records || [];
-          if (!remote.length) return;
-          setStaff((prev) => {
-            const next = [...prev];
-            let changed = false;
-            for (const rec of remote) {
-              const idx = next.findIndex(
-                (s) =>
-                  (rec.id && s.id === rec.id) ||
-                  (rec.inviteId && s.inviteId === rec.inviteId) ||
-                  (rec.e && s.e?.toLowerCase() === rec.e.toLowerCase()) ||
-                  (s.n?.toLowerCase() === rec.n?.toLowerCase() && s.r === rec.r)
-              );
-              if (idx >= 0) {
-                if (next[idx].s !== rec.s || next[idx].n !== rec.n) {
-                  next[idx] = { ...next[idx], ...rec };
-                  changed = true;
-                }
-              } else {
-                next.push(rec);
-                changed = true;
-              }
-            }
-            return changed ? next : prev;
-          });
+          if (!data?.success) return;
+          setStaff(remote);
         })
         .catch(() => { });
     };
 
     syncStaffRemote();
-    const staffPoll = activeView === "staff" || isAdminAccess
+    const staffPoll = activeView === "staff"
       ? window.setInterval(syncStaffRemote, 5000)
       : null;
     return () => {
       if (staffPoll !== null) window.clearInterval(staffPoll);
     };
-  }, [isDataLoaded, currentChurch?.n, activeView, isAdminAccess]);
+  }, [isDataLoaded, authLoading, activeView, isAdminAccess, pendingInvite]);
   const allowedViews = useMemo(() => {
-    if (isAdminAccess) return ALL_VIEW_IDS;
+    if (isAdminAccess) return [...ALL_VIEW_IDS];
     if (scopedSession?.allowedViews?.length) return scopedSession.allowedViews;
-    return getDefaultViewsForRole(currentChurch.r);
-  }, [isAdminAccess, scopedSession, currentChurch.r]);
+    if (profileAllowedViews?.length) return profileAllowedViews;
+    return resolveAllowedViews(user?.rawRole, resolvedRole, user?.allowedViews);
+  }, [isAdminAccess, scopedSession, profileAllowedViews, user?.rawRole, resolvedRole, user?.allowedViews]);
 
   const visibleNavItems = useMemo(
     () => NAV_ITEMS.filter((item) => allowedViews.includes(item.id)),
@@ -1383,20 +1299,14 @@ export default function ReddoxPortalDashboard() {
 
   // Sign out handler
   const handleSignOut = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("reddox_scoped_staff_session");
-      localStorage.removeItem("rccg_portal_user");
-    }
     setScopedSession(null);
-    logout();
+    clearReddoxLocalStorage();
+    await logout();
     router.refresh();
     router.push("/auth#signin");
   };
 
-  if (showBootSkeleton && !pendingInvite) {
+  if ((showBootSkeleton || authLoading) && !pendingInvite) {
     return <PortalDashboardSkeleton />;
   }
 
@@ -1404,11 +1314,13 @@ export default function ReddoxPortalDashboard() {
     return (
       <InviteAccountOnboarding
         invite={pendingInvite}
-        onComplete={(account: {
+        onComplete={async (account: {
+          id?: string;
           name: string;
           email: string;
           phone: string;
           role: string;
+          churchId?: string;
           churchName: string;
           allowedViews: string[];
           isNewAccount?: boolean;
@@ -1421,14 +1333,16 @@ export default function ReddoxPortalDashboard() {
             allowedViews: account.allowedViews,
             isPreview: false,
           };
+          clearReddoxLocalStorage();
           setScopedSession(sessionObj);
+          if (account.churchId) setActiveChurchId(account.churchId);
           setShowBootSkeleton(true);
           window.setTimeout(() => {
             setShowBootSkeleton(false);
-            if (account.isNewAccount && !localStorage.getItem("reddox_guide_dismissed")) {
+            if (account.isNewAccount) {
               setShowWelcomeGuide(true);
             }
-          }, 800);
+          }, 700);
           if (typeof window !== "undefined") {
             localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
             const firstView = account.allowedViews[0] || "attendance";
@@ -1442,58 +1356,10 @@ export default function ReddoxPortalDashboard() {
               },
             ]);
           }
-          setStaff((prev) => {
-            const exists = prev.some(
-              (s) =>
-                (pendingInvite.inviteId && s.inviteId === pendingInvite.inviteId) ||
-                (account.email && s.e?.toLowerCase() === account.email.toLowerCase()) ||
-                (s.n?.toLowerCase() === pendingInvite.name.toLowerCase() && s.r === pendingInvite.role)
-            );
-            if (!exists) {
-              return [
-                ...prev,
-                {
-                  inviteId: pendingInvite.inviteId,
-                  n: account.name,
-                  e: account.email,
-                  ph: account.phone,
-                  r: account.role,
-                  allowedViews: account.allowedViews,
-                  s: "Active",
-                },
-              ];
-            }
-            return prev.map((s) =>
-              (pendingInvite.inviteId && s.inviteId === pendingInvite.inviteId) ||
-              (account.email && s.e?.toLowerCase() === account.email.toLowerCase()) ||
-              (s.n?.toLowerCase() === pendingInvite.name.toLowerCase() && s.r === pendingInvite.role)
-                ? { ...s, n: account.name, e: account.email, ph: account.phone || s.ph, s: "Active" }
-                : s
-            );
-          });
-          fetch("/api/staff", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "activate",
-              inviteId: pendingInvite.inviteId,
-              churchName: account.churchName,
-              name: account.name,
-              email: account.email,
-              phone: account.phone,
-              role: account.role,
-              allowedViews: account.allowedViews,
-            }),
-          }).catch(() => { });
-          updateCurrentUser?.({
-            name: account.name,
-            email: account.email,
-            phone: account.phone,
-            role: isAdminRoleName(account.role) ? "admin" : "member",
-          });
+          await refreshUser();
           setActiveView(account.allowedViews[0] || "attendance");
           setPendingInvite(null);
-          showToast(`Account created — welcome to your ${account.role} workspace!`);
+          showToast(`Welcome to your ${account.role} workspace!`);
         }}
       />
     );
@@ -1805,13 +1671,13 @@ export default function ReddoxPortalDashboard() {
                         ? getInitials(scopedSession.name)
                         : user?.name
                           ? getInitials(user.name)
-                          : "SB"}
+                          : "CA"}
                     </span>
                     <span className="portal-av-online" />
                   </div>
                   <div className="portal-user-text">
                     <span className="portal-user-name">
-                      {scopedSession?.name || user?.name || "Sister Blessing Adeyemi"}
+                      {scopedSession?.name || user?.name || "Church Admin"}
                     </span>
                     <span className="portal-user-badge">{effectiveRoleLabel}</span>
                   </div>
@@ -1825,11 +1691,11 @@ export default function ReddoxPortalDashboard() {
                           ? getInitials(scopedSession.name)
                           : user?.name
                             ? getInitials(user.name)
-                            : "SB"}
+                            : "CA"}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <strong>{scopedSession?.name || user?.name || "Sister Blessing Adeyemi"}</strong>
-                        <small>{scopedSession?.email || user?.email || "blessing.adeyemi@gmail.com"}</small>
+                        <strong>{scopedSession?.name || user?.name || "Church Admin"}</strong>
+                        <small>{scopedSession?.email || user?.email || ""}</small>
                         <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
                           <span className="portal-user-badge">{effectiveRoleLabel}</span>
                           <span style={{ fontSize: 11, color: "var(--mu)" }}>· {currentChurch.n}</span>
@@ -1983,39 +1849,85 @@ export default function ReddoxPortalDashboard() {
                     })
                   );
                 }}
-                onMarkAllPresent={() => {
+                onMarkAllPresent={async () => {
+                  if (!currentSessionId) return;
+                  const memberIds = members.map((m: any) => m.id).filter((id: any) => PORTAL_UUID_RE.test(String(id)));
+                  const response = await fetch("/api/attendance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ event_id: currentSessionId, markAll: true, memberIds }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not mark all present.");
+                    return;
+                  }
                   setSessions((prev) =>
                     prev.map((s: any) =>
-                      s.id === currentSessionId ? { ...s, p: members.map((m: any) => m.id) } : s
+                      s.id === currentSessionId ? { ...s, p: memberIds } : s
                     )
                   );
                   showToast("All members marked present for this session.");
                 }}
-                onClearAllPresent={() => {
+                onClearAllPresent={async () => {
+                  if (!currentSessionId) return;
+                  const response = await fetch(`/api/attendance?eventId=${encodeURIComponent(String(currentSessionId))}&clearAll=true`, {
+                    method: "DELETE",
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not reset attendance.");
+                    return;
+                  }
                   setSessions((prev) =>
                     prev.map((s) =>
-                      s.id === currentSessionId ? { ...s, p: [] } : s
+                      s.id === currentSessionId ? { ...s, p: [], qrScans: [], visitors: [] } : s
                     )
                   );
                   showToast("Attendance reset for this session.");
                 }}
-                onAddQrScan={(scan: any) => {
+                onAddQrScan={async (scan: any) => {
+                  if (!currentSessionId) return;
+                  const response = await fetch("/api/attendance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      event_id: currentSessionId,
+                      member_id: scan.memberId,
+                      check_in_method: "qr",
+                    }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not record QR scan.");
+                    return;
+                  }
+                  const savedScan = { ...scan, id: result.record?.id || scan.id };
                   setSessions((prev) =>
                     prev.map((s) => {
                       if (s.id !== currentSessionId) return s;
                       const existing = s.qrScans || [];
-                      if (existing.some((q: any) => q.memberId === scan.memberId)) {
+                      if (existing.some((q: any) => String(q.memberId) === String(scan.memberId))) {
                         return s;
                       }
                       return {
                         ...s,
-                        qrScans: [scan, ...existing],
+                        qrScans: [savedScan, ...existing],
                       };
                     })
                   );
                   showToast(`QR Check-in recorded for ${scan.name}`);
                 }}
-                onRemoveQrScan={(scanId: any) => {
+                onRemoveQrScan={async (scanId: any) => {
+                  if (!currentSessionId) return;
+                  const response = await fetch(`/api/attendance?id=${encodeURIComponent(String(scanId))}&eventId=${encodeURIComponent(String(currentSessionId))}`, {
+                    method: "DELETE",
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not remove QR scan.");
+                    return;
+                  }
                   setSessions((prev) =>
                     prev.map((s) => {
                       if (s.id !== currentSessionId) return s;
@@ -2027,36 +1939,73 @@ export default function ReddoxPortalDashboard() {
                   );
                   showToast("QR scan entry removed.");
                 }}
-                onAddSessionVisitor={(vis: any) => {
+                onAddSessionVisitor={async (vis: any) => {
+                  if (!currentSessionId) return;
+                  const response = await fetch("/api/attendance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      eventId: currentSessionId,
+                      mode: "visitor",
+                      name: vis.n,
+                      phone: vis.ph,
+                      email: vis.em || undefined,
+                      gender: vis.g,
+                      dept: vis.dept,
+                      invitedBy: vis.w,
+                      notes: vis.nt,
+                    }),
+                  });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not record session visitor.");
+                    return;
+                  }
+                  const savedVisitor = {
+                    ...vis,
+                    id: result.visitor?.id || vis.id,
+                    attendanceId: result.record?.id,
+                  };
                   setSessions((prev) =>
                     prev.map((s) => {
                       if (s.id !== currentSessionId) return s;
                       return {
                         ...s,
-                        visitors: [vis, ...(s.visitors || [])],
+                        visitors: [savedVisitor, ...(s.visitors || [])],
                       };
                     })
                   );
                   setVisitors((prev) => [
                     {
-                      id: vis.id,
+                      id: savedVisitor.id,
                       n: vis.n,
                       d: vis.d || "Today",
                       w: vis.w || "Ushering Unit",
                       s: "New",
                       nt: vis.nt || `First-timer at ${vis.serviceCategory || "Service"}`,
+                      ph: vis.ph || "",
                     },
                     ...prev,
                   ]);
                   showToast(`Visitor ${vis.n} recorded for this service.`);
                 }}
-                onRemoveSessionVisitor={(visitorId: any) => {
+                onRemoveSessionVisitor={async (visitorId: any) => {
+                  if (!currentSessionId) return;
+                  const response = await fetch(
+                    `/api/attendance?eventId=${encodeURIComponent(String(currentSessionId))}&visitorId=${encodeURIComponent(String(visitorId))}`,
+                    { method: "DELETE" }
+                  );
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not remove visitor from session.");
+                    return;
+                  }
                   setSessions((prev) =>
                     prev.map((s) => {
                       if (s.id !== currentSessionId) return s;
                       return {
                         ...s,
-                        visitors: (s.visitors || []).filter((v: any) => v.id !== visitorId),
+                        visitors: (s.visitors || []).filter((v: any) => String(v.id) !== String(visitorId)),
                       };
                     })
                   );
@@ -2304,8 +2253,18 @@ export default function ReddoxPortalDashboard() {
                   navigator.clipboard?.writeText(url);
                   showToast(`Role invite link copied for ${member.n}`);
                 }}
-                onRevokeAccess={(idx: any) => {
+                onRevokeAccess={async (idx: any) => {
                   const target = staff[idx];
+                  if (!target) return;
+                  const params = new URLSearchParams();
+                  if (target.id) params.set("id", String(target.id));
+                  if (target.inviteId) params.set("inviteId", String(target.inviteId));
+                  const response = await fetch(`/api/staff?${params.toString()}`, { method: "DELETE" });
+                  const result = await response.json();
+                  if (!response.ok) {
+                    showToast(result.error || "Could not revoke staff access.");
+                    return;
+                  }
                   setStaff(staff.filter((_, i) => i !== idx));
                   showToast(`Access revoked for ${target.n}`);
                 }}
@@ -2662,7 +2621,11 @@ export default function ReddoxPortalDashboard() {
               }),
             });
             const result = await response.json();
-            const id = response.ok && result.record?.id ? result.record.id : Date.now();
+            if (!response.ok || !result.record?.id) {
+              showToast(result.error || "Could not create attendance session.");
+              return;
+            }
+            const id = String(result.record.id);
             setSessions([
               {
                 id,
@@ -2779,9 +2742,8 @@ export default function ReddoxPortalDashboard() {
           churchName={currentChurch.n}
           portalBaseUrl={portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "")}
           onClose={() => setActiveModal(null)}
-          onSave={(inv: any, sendViaWhatsApp: boolean) => {
-            setStaff([...staff, { ...inv, s: "Invited" }]);
-            fetch("/api/staff", {
+          onSave={async (inv: any, sendViaWhatsApp: boolean) => {
+            const response = await fetch("/api/staff", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -2795,7 +2757,13 @@ export default function ReddoxPortalDashboard() {
                 allowedViews: inv.allowedViews,
                 inviteUrl: inv.inviteUrl,
               }),
-            }).catch(() => { });
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              showToast(result.error || "Could not save staff invite.");
+              return;
+            }
+            setStaff((prev) => [...prev, { ...(result.record || inv), s: "Invited" }]);
             setNotifications((prev) => [
               {
                 id: Date.now(),
@@ -3407,9 +3375,9 @@ function AttendanceView({
     return filteredSessions[0] || sessions[0];
   }, [sessions, currentSessionId, filteredSessions]);
 
-  const liveCheckInPath = currentSession
-    ? `/portal/checkin?session=${encodeURIComponent(String(currentSession.id))}&church=${encodeURIComponent(churchName || "Grace Chapel")}&cat=${encodeURIComponent(currentSession.category || "Sunday Celebration Service")}&date=${encodeURIComponent(currentSession.d || "Today")}`
-    : "/portal/checkin";
+  const liveCheckInPath = currentSession && PORTAL_UUID_RE.test(String(currentSession.id))
+    ? `/portal/checkin?eventId=${encodeURIComponent(String(currentSession.id))}&church=${encodeURIComponent(churchName || "Church Workspace")}&cat=${encodeURIComponent(currentSession.category || "Sunday Celebration Service")}&date=${encodeURIComponent(currentSession.d || "Today")}`
+    : "";
 
   // Resolve non-localhost public / LAN base URL for scannable mobile QR links
   useEffect(() => {
@@ -3467,17 +3435,22 @@ function AttendanceView({
       });
   }, []);
 
-  const liveCheckInUrl = qrBaseUrl
-    ? `${qrBaseUrl}${liveCheckInPath}`
-    : typeof window !== "undefined" &&
-      window.location.hostname !== "localhost" &&
-      window.location.hostname !== "127.0.0.1"
-      ? `${window.location.origin}${liveCheckInPath}`
-      : liveCheckInPath;
+  const liveCheckInUrl = liveCheckInPath
+    ? qrBaseUrl
+      ? `${qrBaseUrl}${liveCheckInPath}`
+      : typeof window !== "undefined" &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+        ? `${window.location.origin}${liveCheckInPath}`
+        : liveCheckInPath
+    : "";
 
   // Generate real scannable QR code data URL whenever liveCheckInUrl changes
   useEffect(() => {
-    if (!liveCheckInUrl) return;
+    if (!liveCheckInUrl) {
+      setQrDataUrl("");
+      return;
+    }
     let active = true;
     QRCode.toDataURL(liveCheckInUrl, {
       width: 240,
@@ -3666,10 +3639,10 @@ function AttendanceView({
   const handleSimulateQrScan = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedScanMemberId) {
-      showToast?.("Please select a member to simulate entrance QR scan.");
+      showToast?.("Please select a member to record entrance QR scan.");
       return;
     }
-    const mem = members.find((m: any) => m.id === Number(selectedScanMemberId));
+    const mem = members.find((m: any) => String(m.id) === String(selectedScanMemberId));
     if (!mem) return;
 
     const now = new Date();
@@ -9985,7 +9958,11 @@ function InviteStaffModal({
   onClose,
   onSave,
 }: any) {
-  const [inviteId] = useState(() => `inv-${Date.now()}`);
+  const [inviteId] = useState(() =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? `inv-${crypto.randomUUID()}`
+      : `inv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+  );
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -9998,7 +9975,7 @@ function InviteStaffModal({
 
   const effectiveRole = role === "Custom Role" ? customRole.trim() || "Ministry Worker" : role;
   const isAdminInv = isAdminRoleName(effectiveRole);
-  const resolvedViews = isAdminInv ? ALL_VIEW_IDS : allowedViews;
+  const resolvedViews: string[] = isAdminInv ? [...ALL_VIEW_IDS] : allowedViews;
   const displayName = name.trim() || "Team Member";
 
   const generatedUrl = buildStaffInviteUrl(portalBaseUrl, {
@@ -10178,7 +10155,7 @@ function InviteStaffModal({
             </div>
           ) : (
             <div className="portal-scope-picker">
-              {NON_ADMIN_VIEW_IDS.map((vid) => {
+              {ALL_VIEW_IDS.filter((vid) => vid !== "staff").map((vid) => {
                 const active = allowedViews.includes(vid);
                 return (
                   <button
@@ -10265,14 +10242,16 @@ function InviteAccountOnboarding({
     existingAccount: boolean;
   };
   onComplete: (account: {
+    id?: string;
     name: string;
     email: string;
     phone: string;
     role: string;
+    churchId?: string;
     churchName: string;
     allowedViews: string[];
     isNewAccount?: boolean;
-  }) => void;
+  }) => Promise<void> | void;
 }) {
   const [mode, setMode] = useState<"signup" | "signin">(invite.existingAccount ? "signin" : "signup");
   const [name, setName] = useState(invite.name || "");
@@ -10281,11 +10260,68 @@ function InviteAccountOnboarding({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   const isAdmin = isAdminRoleName(invite.role);
 
-  const handleCreateAccount = (e: React.FormEvent) => {
+  const activateInviteWithSupabase = async (authMode: "signup" | "signin") => {
+    setSubmitting(true);
+    setError("");
+    try {
+      const normalizedEmail = email.trim().toLowerCase();
+      const response = await fetch("/api/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "activate",
+          mode: authMode,
+          inviteId: invite.inviteId,
+          churchName: invite.churchName,
+          name: name.trim() || invite.name,
+          email: normalizedEmail,
+          phone: phone.trim(),
+          role: invite.role,
+          allowedViews: invite.allowedViews,
+          password,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.success) {
+        setError(result?.error || "Could not activate invited workspace.");
+        return;
+      }
+
+      const supabase = createClient();
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+      if (signInError) {
+        setError(signInError.message || "Account linked, but automatic sign-in failed. Please sign in again.");
+        return;
+      }
+
+      const rec = result.record || {};
+      await onComplete({
+        id: rec.id,
+        name: rec.n || name.trim() || invite.name,
+        email: rec.e || normalizedEmail,
+        phone: rec.ph || phone.trim(),
+        role: rec.r || invite.role,
+        churchId: rec.churchId,
+        churchName: rec.churchName || invite.churchName,
+        allowedViews: rec.allowedViews?.length ? rec.allowedViews : invite.allowedViews,
+        isNewAccount: authMode === "signup",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error while activating invite.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!name.trim()) {
@@ -10305,45 +10341,10 @@ function InviteAccountOnboarding({
       return;
     }
 
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem("reddox_staff_accounts");
-        const accounts: any[] = raw ? JSON.parse(raw) : [];
-        const newAccount = {
-          inviteId: invite.inviteId,
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          phone: phone.trim(),
-          password,
-          role: invite.role,
-          churchName: invite.churchName,
-          allowedViews: invite.allowedViews,
-          createdAt: new Date().toISOString(),
-        };
-        const updated = [
-          ...accounts.filter(
-            (a) =>
-              a.inviteId !== invite.inviteId &&
-              a.email?.toLowerCase() !== newAccount.email
-          ),
-          newAccount,
-        ];
-        localStorage.setItem("reddox_staff_accounts", JSON.stringify(updated));
-      } catch { }
-    }
-
-    onComplete({
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      role: invite.role,
-      churchName: invite.churchName,
-      allowedViews: invite.allowedViews,
-      isNewAccount: true,
-    });
+    await activateInviteWithSupabase("signup");
   };
 
-  const handleSignIn = (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!email.trim() || !password) {
@@ -10351,33 +10352,7 @@ function InviteAccountOnboarding({
       return;
     }
 
-    let accounts: any[] = [];
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem("reddox_staff_accounts");
-        if (raw) accounts = JSON.parse(raw);
-      } catch { }
-    }
-
-    const found = accounts.find(
-      (a) =>
-        a.email?.toLowerCase() === email.trim().toLowerCase() &&
-        a.password === password
-    );
-
-    if (!found) {
-      setError("Invalid email or password for this invited workspace. If this is your first time, create an account above.");
-      return;
-    }
-
-    onComplete({
-      name: found.name || invite.name,
-      email: found.email,
-      phone: found.phone || invite.phone,
-      role: invite.role || found.role,
-      churchName: invite.churchName || found.churchName,
-      allowedViews: invite.allowedViews?.length ? invite.allowedViews : found.allowedViews,
-    });
+    await activateInviteWithSupabase("signin");
   };
 
   return (
@@ -10530,11 +10505,12 @@ function InviteAccountOnboarding({
 
             <button
               type="submit"
+              disabled={submitting}
               className="portal-btn p"
               style={{ width: "100%", height: 46, justifyContent: "center" }}
             >
               <SvgIcon name="check" />
-              <span>Create Account &amp; Open {invite.role} Workspace</span>
+              <span>{submitting ? "Activating workspace..." : `Create Account & Open ${invite.role} Workspace`}</span>
             </button>
           </form>
         ) : (
@@ -10579,11 +10555,12 @@ function InviteAccountOnboarding({
 
             <button
               type="submit"
+              disabled={submitting}
               className="portal-btn p"
               style={{ width: "100%", height: 46, justifyContent: "center" }}
             >
               <SvgIcon name="shield" />
-              <span>Sign In &amp; Open {invite.role} Workspace</span>
+              <span>{submitting ? "Signing in..." : `Sign In & Open ${invite.role} Workspace`}</span>
             </button>
           </form>
         )}

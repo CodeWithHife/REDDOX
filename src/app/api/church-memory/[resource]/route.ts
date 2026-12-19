@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getChurchContext } from "@/lib/supabaseChurchContext";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 
 const allowedResources = new Set([
   "meetings",
@@ -16,9 +16,11 @@ export async function GET(
 ) {
   const { resource } = await params;
   const context = await getChurchContext();
-  if (!context.user || !context.churchId) {
-    return NextResponse.json({ success: false, error: context.error }, { status: context.error === "Unauthorized" ? 401 : 400 });
-  }
+  const denied = checkModuleAccess(
+    context,
+    resource === "weekly-reports" ? ["church-memory", "reports"] : "church-memory"
+  );
+  if (denied) return denied;
   if (!allowedResources.has(resource)) {
     return NextResponse.json({ success: false, error: "Unknown Church Memory resource" }, { status: 404 });
   }
@@ -76,9 +78,8 @@ export async function POST(
   try {
     const { resource } = await params;
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, "church-memory");
+    if (denied) return denied;
     if (!allowedResources.has(resource) || resource === "weekly-reports") {
       return NextResponse.json({ success: false, error: "Invalid resource" }, { status: 404 });
     }
@@ -116,9 +117,8 @@ export async function PATCH(
   try {
     const { resource } = await params;
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, "church-memory");
+    if (denied) return denied;
 
     const body = await request.json();
     if (!body.id) return NextResponse.json({ success: false, error: "Record id is required" }, { status: 400 });
@@ -163,13 +163,8 @@ export async function DELETE(
 ) {
   const { resource } = await params;
   const context = await getChurchContext();
-  if (!context.user || !context.churchId) {
-    return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-  }
-
-  if (context.profile?.role !== "admin") {
-    return NextResponse.json({ success: false, error: "Historical records can only be deleted by an administrator" }, { status: 403 });
-  }
+  const denied = checkModuleAccess(context, "church-memory", { adminOnly: true });
+  if (denied) return denied;
 
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return NextResponse.json({ success: false, error: "Record id is required" }, { status: 400 });

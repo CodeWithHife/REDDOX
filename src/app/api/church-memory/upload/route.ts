@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getChurchContext } from "@/lib/supabaseChurchContext";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 
 const allowedTypes = new Set([
   "application/pdf",
@@ -12,9 +12,8 @@ const allowedTypes = new Set([
 export async function POST(request: Request) {
   try {
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, "church-memory");
+    if (denied) return denied;
 
     const body = await request.json();
     const dataUrl = String(body.dataUrl || "");

@@ -1,11 +1,16 @@
 // src/app/api/subscription/manage/route.ts
 import { NextResponse } from "next/server";
 import { PRICING_PLANS, PlanId } from "@/lib/pricingPlans";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 
 export async function POST(request: Request) {
   try {
+    const context = await getChurchContext();
+    const denied = checkModuleAccess(context, "settings", { leadershipOnly: true });
+    if (denied) return denied;
+
     const body = await request.json();
-    const { action, churchId = "church-1", targetPlanId } = body;
+    const { action, targetPlanId } = body;
 
     if (!action) {
       return NextResponse.json(

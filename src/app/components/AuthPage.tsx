@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth, clearReddoxLocalStorage } from "@/context/AuthContext";
 import { createClient } from "@/utils/supabase/client";
 import "../auth.css";
 
@@ -24,7 +24,7 @@ function scorePassword(p: string) {
 export default function AuthPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { loginAs } = useAuth();
+  const { refreshUser } = useAuth();
 
   const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [toastMsg, setToastMsg] = useState("");
@@ -174,58 +174,11 @@ export default function AuthPage() {
       }
 
       if (typeof window !== "undefined") {
-        let staffAccounts: any[] = [];
-        try {
-          const raw = localStorage.getItem("reddox_staff_accounts");
-          if (raw) staffAccounts = JSON.parse(raw);
-        } catch { }
-
-        const matchedStaff = staffAccounts.find(
-          (acc: any) =>
-            acc.email?.toLowerCase() === normalizedEmail &&
-            acc.password === signinPassword
-        );
-
+        clearReddoxLocalStorage();
         localStorage.setItem("reddox_portal_boot", "1");
-
-        const sbChurch = data.user?.user_metadata?.church_name as string | undefined;
-        if (sbChurch && !localStorage.getItem("reddox_church_profile")) {
-          localStorage.setItem(
-            "reddox_church_profile",
-            JSON.stringify({
-              churchName: sbChurch,
-              pastorName: (data.user?.user_metadata?.full_name as string) || "Church Admin",
-              contactEmail: normalizedEmail,
-            })
-          );
-        }
-
-        if (matchedStaff && matchedStaff.role) {
-          const isAdminRole =
-            matchedStaff.role.toLowerCase() === "administrator" ||
-            matchedStaff.role.toLowerCase() === "admin" ||
-            matchedStaff.role.toLowerCase() === "general admin";
-
-          const sessionObj = {
-            name: matchedStaff.name || normalizedEmail.split("@")[0],
-            role: matchedStaff.role,
-            email: matchedStaff.email,
-            churchName: matchedStaff.churchName || sbChurch || "Grace Chapel",
-            allowedViews: Array.isArray(matchedStaff.allowedViews)
-              ? matchedStaff.allowedViews
-              : ["attendance", "notifications"],
-            isPreview: false,
-          };
-          localStorage.setItem("reddox_scoped_staff_session", JSON.stringify(sessionObj));
-          loginAs(isAdminRole ? "admin" : "member");
-        } else {
-          localStorage.removeItem("reddox_scoped_staff_session");
-          loginAs("admin");
-        }
-      } else {
-        loginAs("admin");
       }
 
+      await refreshUser();
       setIsLoading(false);
 
       const { data: profile } = await supabase
@@ -317,6 +270,7 @@ export default function AuthPage() {
       }
 
       if (typeof window !== "undefined") {
+        clearReddoxLocalStorage();
         localStorage.setItem(
           "reddox_pending_signup",
           JSON.stringify({
@@ -325,20 +279,12 @@ export default function AuthPage() {
             pastorName,
           })
         );
-        localStorage.setItem(
-          "reddox_church_profile",
-          JSON.stringify({
-            churchName: trimmedChurch,
-            pastorName,
-            contactEmail: trimmedEmail,
-          })
-        );
       }
 
       setIsLoading(false);
 
       if (data.session) {
-        loginAs("admin");
+        await refreshUser();
         router.push("/onboarding");
         router.refresh();
       } else {

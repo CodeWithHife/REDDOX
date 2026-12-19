@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import { getChurchContext } from "@/lib/supabaseChurchContext";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 
 export async function GET() {
   const context = await getChurchContext();
-  if (!context.user || !context.churchId) {
-    return NextResponse.json({ success: false, error: context.error }, { status: context.error === "Unauthorized" ? 401 : 400 });
-  }
+  const denied = checkModuleAccess(context, ["events", "attendance", "reports"]);
+  if (denied) return denied;
 
   const { data, error } = await context.supabase
     .from("events")
@@ -20,9 +19,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, ["events", "attendance"]);
+    if (denied) return denied;
 
     const body = await request.json();
     const title = String(body.title || body.t || "").trim();
@@ -51,9 +49,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, "events");
+    if (denied) return denied;
 
     const body = await request.json();
     if (!body.id) return NextResponse.json({ success: false, error: "Event id is required" }, { status: 400 });
@@ -82,9 +79,8 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const context = await getChurchContext();
-  if (!context.user || !context.churchId) {
-    return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-  }
+  const denied = checkModuleAccess(context, "events", { leadershipOnly: true });
+  if (denied) return denied;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");

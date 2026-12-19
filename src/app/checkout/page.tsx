@@ -19,7 +19,7 @@ import "./checkout.css";
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, isAuthenticated, loginAs } = useAuth();
+  const { user } = useAuth();
 
   // URL Query Parameters
   const initialPlan = (searchParams.get("plan") as PlanId) || "growth";

@@ -46,8 +46,11 @@ export const createClient = async (request: NextRequest) => {
     "/dashboard", "/members", "/attendance", "/events", "/finances", "/visitors",
     "/sermons", "/reports", "/staff", "/notifications", "/settings", "/onboarding", "/church-memory",
   ];
+  const isPortalInvite =
+    pathname === "/portal" && request.nextUrl.searchParams.get("invite") === "1";
+
   const protectedRoutes =
-    pathname === "/portal" ||
+    (pathname === "/portal" && !isPortalInvite) ||
     (pathname.startsWith("/portal/") &&
       pathname !== "/portal/login" &&
       pathname !== "/portal/checkin") ||

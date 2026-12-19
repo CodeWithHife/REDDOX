@@ -1,6 +1,7 @@
 // src/app/api/subscription/route.ts
 import { NextResponse } from "next/server";
 import { PRICING_PLANS, PlanId, BillingCycle, getPlanPrice } from "@/lib/pricingPlans";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 
 // In-memory / server-side subscription store (simulating database for demo/production)
 export interface ServerSubscription {
@@ -38,14 +39,20 @@ subscriptionStore.set("church-1", {
   paymentMethod: "Paystack Card (•••• 4242)",
 });
 
-// GET: Retrieve current tenant subscription
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const churchId = searchParams.get("churchId") || "church-1";
+// GET: Retrieve current tenant subscription (authenticated)
+export async function GET() {
+  const context = await getChurchContext();
+  if (!context.user || !context.churchId) {
+    return NextResponse.json(
+      { success: false, error: context.error || "Unauthorized" },
+      { status: context.error === "Unauthorized" ? 401 : 400 }
+    );
+  }
 
+  const churchId = context.churchId;
   const sub = subscriptionStore.get(churchId) || {
     churchId,
-    churchName: "Grace Chapel",
+    churchName: "Church Workspace",
     planId: "starter" as PlanId,
     billingCycle: "monthly" as BillingCycle,
     status: "active" as const,
@@ -65,11 +72,17 @@ export async function GET(request: Request) {
   });
 }
 
-// POST: Initialize Checkout or Free Plan Activation
+// POST: Initialize Checkout or Free Plan Activation (admin / pastor leadership only)
 export async function POST(request: Request) {
   try {
+    const context = await getChurchContext();
+    const denied = checkModuleAccess(context, "settings", { leadershipOnly: true });
+    if (denied) return denied;
+
+    const churchId = context.churchId!;
     const body = await request.json();
-    const { churchId = "church-1", churchName = "Grace Chapel", planId, billingCycle } = body;
+    const churchName = String(body.churchName || "Church Workspace").trim() || "Church Workspace";
+    const { planId, billingCycle } = body;
 
     if (!planId || !PRICING_PLANS[planId as PlanId]) {
       return NextResponse.json(
@@ -131,7 +144,7 @@ export async function POST(request: Request) {
         churchId,
         churchName,
         // Paystack public key configuration hook
-        publicKey: process.env.NEXT_PUBLIC_PAYSTACK_KEY || "pk_test_reddox_demo_key",
+        publicKey: process.env.NEXT_PUBLIC_PAYSTACK_KEY || "",
       },
     });
   } catch (err: any) {

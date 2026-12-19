@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import { getChurchContext } from "@/lib/supabaseChurchContext";
+import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
 
 export async function GET() {
   const context = await getChurchContext();
-  if (!context.user || !context.churchId) {
-    return NextResponse.json({ success: false, error: context.error }, { status: context.error === "Unauthorized" ? 401 : 400 });
-  }
+  const denied = checkModuleAccess(context, ["members", "attendance", "finances", "reports"]);
+  if (denied) return denied;
 
   const { data, error } = await context.supabase
     .from("members")
@@ -34,9 +33,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, "members");
+    if (denied) return denied;
 
     const body = await request.json();
 
@@ -104,9 +102,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const context = await getChurchContext();
-    if (!context.user || !context.churchId) {
-      return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-    }
+    const denied = checkModuleAccess(context, "members");
+    if (denied) return denied;
 
     const body = await request.json();
     const id = String(body.id || "");
@@ -139,9 +136,8 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const context = await getChurchContext();
-  if (!context.user || !context.churchId) {
-    return NextResponse.json({ success: false, error: context.error }, { status: 401 });
-  }
+  const denied = checkModuleAccess(context, "members", { leadershipOnly: true });
+  if (denied) return denied;
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");

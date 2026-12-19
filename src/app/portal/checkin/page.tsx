@@ -1,69 +1,27 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import "../portal-dashboard.css";
 
-interface MemberItem {
-  id: number;
-  n: string;
-  d: string;
-  ph?: string;
-  e?: string;
-}
-
-interface QrScanItem {
-  id: string;
-  memberId?: number;
-  name: string;
-  dept?: string;
-  phone?: string;
-  email?: string;
-  time: string;
-  device: string;
-}
-
-interface SessionItem {
-  id: number;
-  category?: string;
-  n: string;
-  d: string;
-  time?: string;
-  preacher?: string;
-  notes?: string;
-  p?: number[];
-  qrScans?: QrScanItem[];
-  visitors?: Array<Record<string, unknown>>;
-}
-
-function getInitials(name: string) {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .map((w) => w[0])
-      .slice(0, 2)
-      .join("")
-      .toUpperCase() || "GC"
-  );
-}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function CheckInContent() {
   const searchParams = useSearchParams();
-  const sessionParam = searchParams.get("session") || "";
+  const sessionParam = searchParams.get("eventId") || searchParams.get("session") || "";
   const churchParam = searchParams.get("church") || "";
   const catParam = searchParams.get("cat") || "";
   const dateParam = searchParams.get("date") || "";
 
-  const [churchName, setChurchName] = useState(churchParam || "Grace Chapel");
+  const [churchName, setChurchName] = useState(churchParam || "Church Workspace");
   const [sessionInfo, setSessionInfo] = useState<{
     id: string;
     category: string;
     title: string;
     date: string;
   }>({
-    id: sessionParam || "live-service",
+    id: sessionParam,
     category: catParam || "Sunday Celebration Service",
     title: catParam || "Sunday Celebration Service",
     date:
@@ -75,19 +33,14 @@ function CheckInContent() {
       }),
   });
 
-  const [members, setMembers] = useState<MemberItem[]>([]);
   const [liveCount, setLiveCount] = useState<number>(0);
   const [mode, setMode] = useState<"member" | "visitor">("member");
 
   // Member Check-In Form State (visible immediately after scanning QR code)
-  const [selectedMemberId, setSelectedMemberId] = useState<number | undefined>(
-    undefined
-  );
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [dept, setDept] = useState("General / Sanctuary");
-  const [showSuggestions, setShowSuggestions] = useState(false);
 
   // Visitor Form State
   const [visName, setVisName] = useState("");
@@ -100,6 +53,7 @@ function CheckInContent() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [memberNotFound, setMemberNotFound] = useState(false);
   const [receipt, setReceipt] = useState<{
     name: string;
     roleLabel: string;
@@ -109,252 +63,59 @@ function CheckInContent() {
   } | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    let resolvedChurch = churchParam;
-    try {
-      const savedProfile = localStorage.getItem("reddox_church_profile");
-      if (savedProfile && !resolvedChurch) {
-        const parsed = JSON.parse(savedProfile);
-        if (parsed?.churchName) resolvedChurch = parsed.churchName;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    if (resolvedChurch) setChurchName(resolvedChurch);
-
-    let localSessions: SessionItem[] = [];
-    try {
-      const rawSessions = localStorage.getItem("reddox_sessions");
-      if (rawSessions) localSessions = JSON.parse(rawSessions);
-    } catch {
-      localSessions = [];
+    if (!sessionParam || !UUID_RE.test(sessionParam)) {
+      setErrorMsg("Invalid or missing service QR code. Please scan an active service QR code from the church portal.");
+      return;
     }
 
-    let localMembers: MemberItem[] = [];
-    try {
-      const rawMembers = localStorage.getItem("reddox_members");
-      if (rawMembers) localMembers = JSON.parse(rawMembers);
-    } catch {
-      localMembers = [];
-    }
-    if (localMembers.length > 0) setMembers(localMembers);
-
-    const matchedSession =
-      localSessions.find((s) => String(s.id) === String(sessionParam)) ||
-      localSessions[0];
-
-    if (matchedSession) {
-      setSessionInfo({
-        id: String(matchedSession.id),
-        category:
-          catParam || matchedSession.category || "Sunday Celebration Service",
-        title: matchedSession.n || catParam || "Sunday Celebration Service",
-        date: dateParam || matchedSession.d || "Today",
-      });
-      setLiveCount(
-        (matchedSession.p?.length || 0) +
-          (matchedSession.qrScans?.length || 0) +
-          (matchedSession.visitors?.length || 0)
-      );
-    }
-
-    const activeId = matchedSession
-      ? String(matchedSession.id)
-      : sessionParam || "live-service";
-
-    fetch(`/api/attendance?sessionId=${encodeURIComponent(activeId)}`)
-      .then((res) => (res.ok ? res.json() : null))
+    let cancelled = false;
+    fetch(`/api/attendance?eventId=${encodeURIComponent(sessionParam)}&public=1`, { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || "Could not load attendance session.");
+        }
+        return data;
+      })
       .then((data) => {
-        if (!data?.success) return;
+        if (cancelled) return;
         if (data.sessionMeta) {
-          setChurchName(
-            data.sessionMeta.churchName || resolvedChurch || "Grace Chapel"
-          );
+          setChurchName(data.sessionMeta.churchName || churchParam || "Church Workspace");
           setSessionInfo({
-            id: String(data.sessionMeta.sessionId || activeId),
-            category:
-              data.sessionMeta.category ||
-              catParam ||
-              "Sunday Celebration Service",
-            title:
-              data.sessionMeta.title ||
-              catParam ||
-              "Sunday Celebration Service",
+            id: String(data.sessionMeta.sessionId || sessionParam),
+            category: data.sessionMeta.category || catParam || "Sunday Celebration Service",
+            title: data.sessionMeta.title || catParam || "Sunday Celebration Service",
             date: data.sessionMeta.date || dateParam || "Today",
           });
-          if (
-            Array.isArray(data.sessionMeta.members) &&
-            data.sessionMeta.members.length > 0 &&
-            localMembers.length === 0
-          ) {
-            setMembers(data.sessionMeta.members);
-          }
         }
-        if (Array.isArray(data.records)) {
-          setLiveCount((prev) => Math.max(prev, data.records.length));
+        if (typeof data.count === "number") {
+          setLiveCount(data.count);
         }
       })
-      .catch(() => {
-        // Offline / local fallback already hydrated
-      });
-  }, [sessionParam, churchParam, catParam, dateParam]);
-
-  const matchingSuggestions = useMemo(() => {
-    const q = fullName.trim().toLowerCase();
-    if (!q || members.length === 0) return [];
-    return members
-      .filter(
-        (m) =>
-          m.n.toLowerCase().includes(q) ||
-          (m.ph && m.ph.toLowerCase().includes(q))
-      )
-      .slice(0, 6);
-  }, [members, fullName]);
-
-  const persistLocalAndBroadcast = (payload: {
-    mode: "member" | "visitor";
-    memberId?: number;
-    name: string;
-    dept: string;
-    phone?: string;
-    email?: string;
-    gender?: string;
-    dob?: string;
-    invitedBy?: string;
-    notes?: string;
-    time: string;
-  }) => {
-    if (typeof window === "undefined") return;
-
-    try {
-      const rawSessions = localStorage.getItem("reddox_sessions");
-      const sessions: SessionItem[] = rawSessions ? JSON.parse(rawSessions) : [];
-      const targetIdNum = Number(sessionInfo.id);
-
-      let idx = sessions.findIndex(
-        (s) => String(s.id) === String(sessionInfo.id)
-      );
-      if (idx === -1 && sessions.length > 0 && !sessionParam) {
-        idx = 0;
-      }
-
-      let targetSession: SessionItem;
-      if (idx === -1) {
-        targetSession = {
-          id:
-            Number.isFinite(targetIdNum) && targetIdNum > 0
-              ? targetIdNum
-              : Date.now(),
-          category: sessionInfo.category,
-          n: sessionInfo.title,
-          d: sessionInfo.date,
-          time: "09:00 AM",
-          p: [],
-          qrScans: [],
-          visitors: [],
-        };
-        sessions.unshift(targetSession);
-      } else {
-        targetSession = { ...sessions[idx] };
-        sessions[idx] = targetSession;
-      }
-
-      if (payload.mode === "member") {
-        const scans = Array.isArray(targetSession.qrScans)
-          ? [...targetSession.qrScans]
-          : [];
-        const duplicateScan =
-          payload.memberId !== undefined
-            ? scans.some((q) => q.memberId === payload.memberId)
-            : scans.some(
-                (q) => q.name.toLowerCase() === payload.name.toLowerCase()
-              );
-
-        if (!duplicateScan) {
-          scans.unshift({
-            id: `qr-${Date.now()}`,
-            memberId: payload.memberId,
-            name: payload.name,
-            dept: payload.dept,
-            phone: payload.phone,
-            email: payload.email,
-            time: payload.time,
-            device: "QR Live Check-In",
-          });
+      .catch((err) => {
+        if (!cancelled) {
+          setErrorMsg(err instanceof Error ? err.message : "Could not load attendance session.");
         }
-        targetSession.qrScans = scans;
-      } else {
-        const visList = Array.isArray(targetSession.visitors)
-          ? [...targetSession.visitors]
-          : [];
-        const newVis = {
-          id: Date.now(),
-          n: payload.name,
-          ph: payload.phone || "—",
-          dob: payload.dob || "",
-          g: payload.gender || "Female",
-          w: payload.invitedBy || "QR Live Check-In",
-          dept: payload.dept || "General",
-          nt:
-            payload.notes ||
-            `First-time worshipper checked in at ${sessionInfo.category}`,
-          tm: payload.time,
-          d: sessionInfo.date,
-          serviceCategory: sessionInfo.category,
-          s: "New",
-        };
-        visList.unshift(newVis);
-        targetSession.visitors = visList;
-
-        const rawVisitors = localStorage.getItem("reddox_visitors");
-        const visitors = rawVisitors ? JSON.parse(rawVisitors) : [];
-        visitors.unshift(newVis);
-        localStorage.setItem("reddox_visitors", JSON.stringify(visitors));
-
-        const rawNotifs = localStorage.getItem("reddox_notifications");
-        const notifs = rawNotifs ? JSON.parse(rawNotifs) : [];
-        notifs.unshift({
-          id: Date.now(),
-          t: `Live QR check-in visitor: ${payload.name}`,
-          w: "Just now",
-          u: true,
-        });
-        localStorage.setItem("reddox_notifications", JSON.stringify(notifs));
-      }
-
-      localStorage.setItem("reddox_sessions", JSON.stringify(sessions));
-
-      const rawActivity = localStorage.getItem("reddox_activity");
-      const activity = rawActivity ? JSON.parse(rawActivity) : [];
-      activity.unshift({
-        t:
-          payload.mode === "visitor"
-            ? `${payload.name} checked in as first-time visitor (${sessionInfo.category})`
-            : `${payload.name} checked in via QR form (${sessionInfo.category})`,
-        w: "Just now",
-        i: getInitials(payload.name),
       });
-      localStorage.setItem("reddox_activity", JSON.stringify(activity));
 
-      if (typeof BroadcastChannel !== "undefined") {
-        const bc = new BroadcastChannel("reddox_attendance_sync");
-        bc.postMessage({ type: "attendance_updated", sessionId: sessionInfo.id });
-        bc.close();
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionParam, churchParam, catParam, dateParam]);
 
   const handleMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!sessionInfo.id || !UUID_RE.test(sessionInfo.id)) {
+      setErrorMsg("Invalid attendance session. Please scan an active service QR code.");
+      return;
+    }
     if (!fullName.trim()) {
       setErrorMsg("Please enter your full name.");
       return;
     }
 
     setErrorMsg("");
+    setMemberNotFound(false);
     setSubmitting(true);
     const timeFormatted = new Date().toLocaleTimeString([], {
       hour: "2-digit",
@@ -362,60 +123,54 @@ function CheckInContent() {
     });
 
     const trimmedName = fullName.trim();
-    const matchedMember =
-      members.find((m) => m.id === selectedMemberId) ||
-      members.find((m) => m.n.toLowerCase() === trimmedName.toLowerCase());
 
     try {
-      await fetch("/api/attendance", {
+      const response = await fetch("/api/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sessionId: sessionInfo.id,
-          churchName,
-          category: sessionInfo.category,
-          title: sessionInfo.title,
-          date: sessionInfo.date,
+          eventId: sessionInfo.id,
           mode: "member",
-          memberId: matchedMember?.id,
           name: trimmedName,
-          dept: dept || matchedMember?.d || "General / Sanctuary",
-          phone: phone.trim() || matchedMember?.ph || "",
+          dept: dept || "General / Sanctuary",
+          phone: phone.trim(),
           email: email.trim(),
         }),
       });
-    } catch {
-      // Fallback safely to local persistence
+      const result = await response.json();
+      if (!response.ok || !result?.success) {
+        if (result?.code === "MEMBER_NOT_FOUND") {
+          setMemberNotFound(true);
+        }
+        throw new Error(result?.error || "Could not record attendance.");
+      }
+
+      if (!result.duplicate) {
+        setLiveCount((c) => c + 1);
+      }
+      setFullName("");
+      setPhone("");
+      setEmail("");
+      setReceipt({
+        name: result?.member?.full_name || trimmedName,
+        roleLabel: `Member · ${result?.member?.department || dept}`,
+        time: timeFormatted,
+        service: sessionInfo.category,
+        date: sessionInfo.date,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Network error while checking in.");
+    } finally {
+      setSubmitting(false);
     }
-
-    persistLocalAndBroadcast({
-      mode: "member",
-      memberId: matchedMember?.id,
-      name: trimmedName,
-      dept: dept || matchedMember?.d || "General / Sanctuary",
-      phone: phone.trim() || matchedMember?.ph,
-      email: email.trim(),
-      time: timeFormatted,
-    });
-
-    setLiveCount((c) => c + 1);
-    setSelectedMemberId(undefined);
-    setFullName("");
-    setPhone("");
-    setEmail("");
-    setSubmitting(false);
-
-    setReceipt({
-      name: trimmedName,
-      roleLabel: `Member · ${dept}`,
-      time: timeFormatted,
-      service: sessionInfo.category,
-      date: sessionInfo.date,
-    });
   };
 
   const handleVisitorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!sessionInfo.id || !UUID_RE.test(sessionInfo.id)) {
+      setErrorMsg("Invalid attendance session. Please scan an active service QR code.");
+      return;
+    }
     if (!visName.trim()) {
       setErrorMsg("Please enter your full name.");
       return;
@@ -433,15 +188,11 @@ function CheckInContent() {
     });
 
     try {
-      await fetch("/api/attendance", {
+      const response = await fetch("/api/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sessionId: sessionInfo.id,
-          churchName,
-          category: sessionInfo.category,
-          title: sessionInfo.title,
-          date: sessionInfo.date,
+          eventId: sessionInfo.id,
           mode: "visitor",
           name: visName.trim(),
           phone: visPhone.trim(),
@@ -452,38 +203,30 @@ function CheckInContent() {
           notes: visNotes.trim(),
         }),
       });
-    } catch {
-      // Local persistence still updates
+      const result = await response.json();
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || "Could not record visitor check-in.");
+      }
+
+      const savedName = visName.trim();
+      setLiveCount((c) => c + 1);
+      setVisName("");
+      setVisPhone("");
+      setVisDob("");
+      setVisInvitedBy("");
+      setVisNotes("");
+      setReceipt({
+        name: savedName,
+        roleLabel: "First-Time Visitor",
+        time: timeFormatted,
+        service: sessionInfo.category,
+        date: sessionInfo.date,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Network error while checking in.");
+    } finally {
+      setSubmitting(false);
     }
-
-    persistLocalAndBroadcast({
-      mode: "visitor",
-      name: visName.trim(),
-      phone: visPhone.trim(),
-      dob: visDob || undefined,
-      gender: visGender,
-      dept: visDept,
-      invitedBy: visInvitedBy.trim() || "QR Live Check-In",
-      notes: visNotes.trim(),
-      time: timeFormatted,
-    });
-
-    const savedName = visName.trim();
-    setLiveCount((c) => c + 1);
-    setVisName("");
-    setVisPhone("");
-    setVisDob("");
-    setVisInvitedBy("");
-    setVisNotes("");
-    setSubmitting(false);
-
-    setReceipt({
-      name: savedName,
-      roleLabel: "First-Time Visitor",
-      time: timeFormatted,
-      service: sessionInfo.category,
-      date: sessionInfo.date,
-    });
   };
 
   return (
@@ -715,6 +458,7 @@ function CheckInContent() {
                 onClick={() => {
                   setMode("member");
                   setErrorMsg("");
+                  setMemberNotFound(false);
                 }}
               >
                 <span>Member Check-In</span>
@@ -725,6 +469,7 @@ function CheckInContent() {
                 onClick={() => {
                   setMode("visitor");
                   setErrorMsg("");
+                  setMemberNotFound(false);
                 }}
               >
                 <span>First-Time Visitor</span>
@@ -744,70 +489,51 @@ function CheckInContent() {
                   fontWeight: 600,
                 }}
               >
-                {errorMsg}
+                <div>{errorMsg}</div>
+                {memberNotFound && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (fullName.trim() && !visName.trim()) setVisName(fullName.trim());
+                      if (phone.trim() && !visPhone.trim()) setVisPhone(phone.trim());
+                      if (dept && dept !== "General / Sanctuary") setVisDept(dept);
+                      setMode("visitor");
+                      setErrorMsg("");
+                      setMemberNotFound(false);
+                    }}
+                    style={{
+                      marginTop: 8,
+                      padding: "6px 12px",
+                      borderRadius: 8,
+                      border: "1px solid var(--er)",
+                      background: "#ffffff",
+                      color: "var(--er)",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Switch to First-Time Visitor
+                  </button>
+                )}
               </div>
             )}
 
             {mode === "member" ? (
               <form onSubmit={handleMemberSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div className="portal-fi" style={{ marginBottom: 0, position: "relative" }}>
+                <div className="portal-fi" style={{ marginBottom: 0 }}>
                   <label>Full Name *</label>
                   <input
                     type="text"
-                    placeholder="Enter your full name"
+                    placeholder="Enter your registered full name"
                     value={fullName}
-                    onFocus={() => setShowSuggestions(true)}
                     onChange={(e) => {
                       setFullName(e.target.value);
-                      setSelectedMemberId(undefined);
-                      setShowSuggestions(true);
                       setErrorMsg("");
+                      setMemberNotFound(false);
                     }}
                     required
                   />
-                  {showSuggestions && matchingSuggestions.length > 0 && (
-                    <div
-                      style={{
-                        marginTop: 6,
-                        border: "1px solid var(--bd)",
-                        borderRadius: 10,
-                        background: "#ffffff",
-                        boxShadow: "0 8px 20px rgba(43, 32, 21, 0.08)",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {matchingSuggestions.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedMemberId(m.id);
-                            setFullName(m.n);
-                            if (m.d) setDept(m.d);
-                            if (m.ph && m.ph !== "—") setPhone(m.ph);
-                            if (m.e && m.e !== "—") setEmail(m.e);
-                            setShowSuggestions(false);
-                          }}
-                          style={{
-                            width: "100%",
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            padding: "8px 12px",
-                            border: 0,
-                            borderBottom: "1px solid rgba(232, 217, 191, 0.45)",
-                            background: "#ffffff",
-                            textAlign: "left",
-                            cursor: "pointer",
-                            fontSize: 13,
-                          }}
-                        >
-                          <strong style={{ color: "var(--tx)" }}>{m.n}</strong>
-                          <span style={{ fontSize: 11.5, color: "var(--mu)" }}>{m.d}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 <div className="portal-fi" style={{ marginBottom: 0 }}>

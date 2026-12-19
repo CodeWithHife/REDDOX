@@ -8,9 +8,18 @@ import {
   canCreateEvent,
   canAccessFeature,
 } from "@/lib/pricingPlans";
+import { getChurchContext } from "@/lib/supabaseChurchContext";
 
 export async function POST(request: Request) {
   try {
+    const context = await getChurchContext();
+    if (!context.user || !context.churchId) {
+      return NextResponse.json(
+        { allowed: false, error: context.error || "Unauthorized" },
+        { status: context.error === "Unauthorized" ? 401 : 400 }
+      );
+    }
+
     const body = await request.json();
     const {
       planId = "starter",

@@ -43,16 +43,18 @@ export default function Navbar() {
     };
   }, [isOpen]);
 
-  // On the root landing page, auth, portal dashboard, checkout, and onboarding, render their own navigation
+  // On the root landing page, auth, portal dashboard, church memory, checkout, and onboarding, render their own navigation
   if (
     pathname === "/" ||
     pathname === "/portal/login" ||
     pathname === "/auth" ||
     pathname === "/checkout" ||
     pathname === "/onboarding" ||
+    pathname === "/church-memory" ||
     pathname?.startsWith("/portal") ||
     pathname?.startsWith("/checkout") ||
-    pathname?.startsWith("/onboarding")
+    pathname?.startsWith("/onboarding") ||
+    pathname?.startsWith("/church-memory")
   ) {
     return null;
   }

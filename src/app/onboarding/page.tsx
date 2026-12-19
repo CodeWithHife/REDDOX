@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { createClient } from "@/utils/supabase/client";
+import { parseMemberSpreadsheet, ParsedMemberRow } from "@/lib/spreadsheetParser";
 import "./onboarding.css";
 
 const DENOMINATIONS = [
@@ -34,6 +35,8 @@ export interface OnboardingData {
   imp: "yes" | "no";
   logoUrl?: string | null;
   logoName?: string;
+  spreadsheetName?: string;
+  importedMembers?: ParsedMemberRow[];
 }
 
 export default function OnboardingPage() {
@@ -69,6 +72,8 @@ export default function OnboardingPage() {
   });
 
   const [logoError, setLogoError] = useState("");
+  const [spreadsheetError, setSpreadsheetError] = useState("");
+  const [parsingSpreadsheet, setParsingSpreadsheet] = useState(false);
 
   // Load registered church data & draft from localStorage
   useEffect(() => {
@@ -251,6 +256,33 @@ export default function OnboardingPage() {
     reader.readAsDataURL(file);
   };
 
+  // Spreadsheet upload & parse in Step 2
+  const handleSpreadsheetFile = async (file: File) => {
+    if (!file) return;
+    setSpreadsheetError("");
+    setParsingSpreadsheet(true);
+    try {
+      const parsed = await parseMemberSpreadsheet(file);
+      if (!parsed.length) {
+        setSpreadsheetError("No member rows were found. Make sure your sheet has a Name column.");
+        return;
+      }
+      const updated: OnboardingData = {
+        ...formData,
+        imp: "yes",
+        spreadsheetName: file.name,
+        importedMembers: parsed,
+        members: formData.members || String(parsed.length),
+      };
+      setFormData(updated);
+      saveDraft(updated, step);
+    } catch (err) {
+      setSpreadsheetError(err instanceof Error ? err.message : "Could not read spreadsheet.");
+    } finally {
+      setParsingSpreadsheet(false);
+    }
+  };
+
   // Complete Onboarding & Save
   const handleFinish = async () => {
     if (busy) return;
@@ -318,6 +350,18 @@ export default function OnboardingPage() {
 
       if (profileError) {
         throw new Error(profileError.message);
+      }
+
+      if (formData.imp === "yes" && formData.importedMembers && formData.importedMembers.length > 0) {
+        const importRes = await fetch("/api/members", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ members: formData.importedMembers }),
+        });
+        if (!importRes.ok) {
+          const importJson = await importRes.json().catch(() => ({}));
+          throw new Error(importJson.error || "Could not import uploaded spreadsheet members.");
+        }
       }
 
       const profile = {
@@ -804,6 +848,87 @@ export default function OnboardingPage() {
                           </span>
                         </label>
                       </div>
+
+                      {formData.imp === "yes" && (
+                        <div className={`ob-fi ${spreadsheetError ? "bad" : ""}`} style={{ marginTop: 14 }}>
+                          <div className="ob-lab">
+                            <span>Upload your member spreadsheet</span>
+                            <span className="ob-opt">XLSX, CSV, or TXT</span>
+                          </div>
+                          <label
+                            className="ob-drop"
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.currentTarget.classList.add("ov");
+                            }}
+                            onDragLeave={(e) => {
+                              e.preventDefault();
+                              e.currentTarget.classList.remove("ov");
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              e.currentTarget.classList.remove("ov");
+                              if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                                void handleSpreadsheetFile(e.dataTransfer.files[0]);
+                              }
+                            }}
+                          >
+                            <input
+                              id="f-spreadsheet"
+                              type="file"
+                              accept=".xlsx,.xls,.csv,.tsv,.txt"
+                              onChange={(e) => {
+                                if (e.target.files && e.target.files[0]) {
+                                  void handleSpreadsheetFile(e.target.files[0]);
+                                }
+                              }}
+                            />
+                            <span className="ob-thumb">
+                              <svg viewBox="0 0 24 24">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                <polyline points="14 2 14 8 20 8" />
+                                <line x1="8" y1="13" x2="16" y2="13" />
+                                <line x1="8" y1="17" x2="16" y2="17" />
+                              </svg>
+                            </span>
+                            <p>
+                              <b>
+                                {parsingSpreadsheet
+                                  ? "Reading spreadsheet..."
+                                  : formData.spreadsheetName || "Choose or drop your spreadsheet"}
+                              </b>
+                              <small>
+                                {formData.importedMembers?.length
+                                  ? `${formData.importedMembers.length} members ready to import (${formData.importedMembers
+                                      .slice(0, 3)
+                                      .map((m) => m.n)
+                                      .join(", ")}${formData.importedMembers.length > 3 ? "…" : ""})`
+                                  : "Columns like Name, Email, Phone, and Department are detected automatically."}
+                              </small>
+                            </p>
+                            {formData.spreadsheetName && (
+                              <button
+                                type="button"
+                                className="ob-lk"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  const updated: OnboardingData = {
+                                    ...formData,
+                                    spreadsheetName: "",
+                                    importedMembers: [],
+                                  };
+                                  setFormData(updated);
+                                  setSpreadsheetError("");
+                                  saveDraft(updated, step);
+                                }}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </label>
+                          <div className="ob-er">{spreadsheetError}</div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Step 2 Action Bar */}
@@ -960,7 +1085,13 @@ export default function OnboardingPage() {
                         </div>
                         <div className="ob-r">
                           <dt>Import existing records</dt>
-                          <dd>{formData.imp === "yes" ? "Yes" : "No"}</dd>
+                          <dd>
+                            {formData.imp === "yes"
+                              ? formData.importedMembers?.length
+                                ? `Yes · ${formData.importedMembers.length} members (${formData.spreadsheetName})`
+                                : "Yes (you can also upload in Members)"
+                              : "No"}
+                          </dd>
                         </div>
                       </dl>
                     </div>

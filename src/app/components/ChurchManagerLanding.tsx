@@ -924,7 +924,7 @@ export default function ChurchManagerLanding() {
               maxWidth: "560px",
             }}
           >
-            Church Manager puts every member, service and offering in one place.
+            REDDOX puts every member, QR check-in, offering, and leadership record in one place.
           </p>
         </div>
       </section>
@@ -934,8 +934,7 @@ export default function ChurchManagerLanding() {
         <div className="w">
           <h2 className="rv">Everything your church needs</h2>
           <p className="sub rv">
-            Replace notebooks and scattered chats with one tool your whole team
-            can use.
+            Built for pastors, ushers, treasurers, and ministry leads — from Sunday QR check-in to Church Memory.
           </p>
           <div className="g">
             <div className="c rv" style={{ "--d": "0ms" } as React.CSSProperties}>
@@ -946,10 +945,9 @@ export default function ChurchManagerLanding() {
                   <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
                 </svg>
               </div>
-              <h3>Member Management</h3>
+              <h3>Member Directory &amp; Import</h3>
               <p>
-                Keep profiles, departments and contact details organized and
-                searchable.
+                Organize profiles, departments, and contacts, or upload your existing Excel, CSV, or PDF roster during setup.
               </p>
             </div>
             <div className="c rv" style={{ "--d": "90ms" } as React.CSSProperties}>
@@ -959,9 +957,9 @@ export default function ChurchManagerLanding() {
                   <path d="M22 4 12 14.01l-3-3" />
                 </svg>
               </div>
-              <h3>Attendance Tracking</h3>
+              <h3>Live QR Entrance Check-In</h3>
               <p>
-                Mark attendance in seconds and see trends across every service.
+                Generate a service QR code so worshippers and visitors check in from any phone and sync live to your dashboard.
               </p>
             </div>
             <div className="c rv" style={{ "--d": "180ms" } as React.CSSProperties}>
@@ -970,10 +968,9 @@ export default function ChurchManagerLanding() {
                   <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" />
                 </svg>
               </div>
-              <h3>Giving Records</h3>
+              <h3>Tithes, Giving &amp; Slip Ledger</h3>
               <p>
-                Record tithes and offerings and give members their own giving
-                history.
+                Record tithes, offerings, and expenses with bank transfer slip attachments and clear monthly summaries.
               </p>
             </div>
             <div className="c rv" style={{ "--d": "270ms" } as React.CSSProperties}>
@@ -983,9 +980,9 @@ export default function ChurchManagerLanding() {
                   <path d="M16 2v4M8 2v4M3 10h18" />
                 </svg>
               </div>
-              <h3>Events &amp; RSVPs</h3>
+              <h3>First-Timers &amp; 5-Day Follow-Up</h3>
               <p>
-                Publish services and programs, and let members RSVP in one tap.
+                Capture visitor details, birthdays, and prayer notes, send WhatsApp welcomes, and convert guests into members.
               </p>
             </div>
             <div className="c rv" style={{ "--d": "360ms" } as React.CSSProperties}>
@@ -995,21 +992,20 @@ export default function ChurchManagerLanding() {
                   <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                 </svg>
               </div>
-              <h3>Role-Based Access</h3>
+              <h3>Scoped Staff Workspaces</h3>
               <p>
-                Admins manage everything while members only see what is theirs.
+                Invite ushers, treasurers, media leads, and pastors via WhatsApp links with access limited to their assigned tools.
               </p>
             </div>
             <div className="c rv" style={{ "--d": "450ms" } as React.CSSProperties}>
               <div className="ic">
                 <svg viewBox="0 0 24 24">
-                  <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z" />
-                  <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13zM8 7h8M8 11h8" />
                 </svg>
               </div>
-              <h3>Announcements</h3>
+              <h3>Church Memory &amp; Handovers</h3>
               <p>
-                Share updates with the whole church or a single department.
+                Preserve meeting minutes, tracked decisions, church timeline milestones, SOP documents, and Saturday weekly reports.
               </p>
             </div>
           </div>

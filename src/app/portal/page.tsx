@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useAuth } from "@/context/AuthContext";
 import { createClient } from "@/utils/supabase/client";
+import { parseMemberSpreadsheet } from "@/lib/spreadsheetParser";
 import "./portal-dashboard.css";
 
 // SVG Icon Helper
@@ -618,50 +619,6 @@ export default function ReddoxPortalDashboard() {
   useEffect(() => {
     let cancelled = false;
 
-    const loadDirectories = async () => {
-      setDirectoryLoading(true);
-      setDirectoryError("");
-
-      try {
-        const [membersResult, visitorsResult, staffResult] = await Promise.all([
-          fetch("/api/members", { cache: "no-store" }),
-          fetch("/api/visitors", { cache: "no-store" }),
-          fetch("/api/staff", { cache: "no-store" }),
-        ]);
-
-        const [membersJson, visitorsJson, staffJson] = await Promise.all([
-          membersResult.json(),
-          visitorsResult.json(),
-          staffResult.json(),
-        ]);
-
-        if (!membersResult.ok || !visitorsResult.ok || !staffResult.ok) {
-          throw new Error(membersJson.error || visitorsJson.error || staffJson.error || "Could not load directory data.");
-        }
-
-        if (!cancelled) {
-          setMembers(membersJson.records || []);
-          setVisitors(visitorsJson.records || []);
-          setStaff(staffJson.records || []);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setDirectoryError(error instanceof Error ? error.message : "Could not load directory data.");
-        }
-      } finally {
-        if (!cancelled) setDirectoryLoading(false);
-      }
-    };
-
-    void loadDirectories();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
     const loadOperationalData = async () => {
       try {
         const [financeResult, sermonResult, notificationResult, dashboardResult] = await Promise.all([
@@ -735,7 +692,7 @@ export default function ReddoxPortalDashboard() {
           }
         }
       } catch (error) {
-        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load dashboard data.");
+        console.error("Could not load dashboard data:", error);
       }
     };
 
@@ -781,7 +738,7 @@ export default function ReddoxPortalDashboard() {
         setSessions(mappedSessions);
         if (mappedSessions.length > 0) setCurrentSessionId(mappedSessions[0].id);
       } catch (error) {
-        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load events.");
+        console.error("Could not load events:", error);
       }
     };
 
@@ -846,7 +803,7 @@ export default function ReddoxPortalDashboard() {
             }
           : session));
       } catch (error) {
-        if (!cancelled) setDirectoryError(error instanceof Error ? error.message : "Could not load attendance.");
+        console.error("Could not load attendance:", error);
       }
     };
 
@@ -1181,9 +1138,14 @@ export default function ReddoxPortalDashboard() {
       // Resolve shareable non-localhost base URL for WhatsApp staff invite links
       const savedPublicBase = localStorage.getItem("reddox_public_base_url");
       const envUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "";
-      if (savedPublicBase) {
+      const isInvalidPlaceholder = (val: string) =>
+        /^https?:\/\/(your-site\.)?vercel\.app\/?$/i.test(val.trim());
+      if (savedPublicBase && isInvalidPlaceholder(savedPublicBase)) {
+        localStorage.removeItem("reddox_public_base_url");
+      }
+      if (savedPublicBase && !isInvalidPlaceholder(savedPublicBase)) {
         setPortalBaseUrl(savedPublicBase.replace(/\/+$/, ""));
-      } else if (envUrl && !/localhost|127\.0\.0\.1/i.test(envUrl)) {
+      } else if (envUrl && !/localhost|127\.0\.0\.1/i.test(envUrl) && !isInvalidPlaceholder(envUrl)) {
         setPortalBaseUrl(envUrl.replace(/\/+$/, ""));
       } else if (
         window.location.hostname !== "localhost" &&
@@ -1196,7 +1158,9 @@ export default function ReddoxPortalDashboard() {
           .then((res) => (res.ok ? res.json() : null))
           .then((data) => {
             const resolved = data?.publicUrl || data?.lanUrl || "";
-            if (resolved) setPortalBaseUrl(String(resolved).replace(/\/+$/, ""));
+            if (resolved && !isInvalidPlaceholder(String(resolved))) {
+              setPortalBaseUrl(String(resolved).replace(/\/+$/, ""));
+            }
           })
           .catch(() => { });
       }
@@ -2426,21 +2390,35 @@ export default function ReddoxPortalDashboard() {
           onClose={() => setActiveModal(null)}
           onSave={async (newMemberOrList: any) => {
             if (Array.isArray(newMemberOrList)) {
-              const newItems = newMemberOrList.map((m: any, idx: number) => ({
-                ...m,
-                id: Date.now() + idx,
-                j: new Date().getFullYear(),
+              const response = await fetch("/api/members", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ members: newMemberOrList }),
+              });
+              const result = await response.json();
+              if (!response.ok) {
+                showToast(result.error || "Could not import members.");
+                return;
+              }
+              const savedRecords = (result.records || []).map((record: any) => ({
+                id: record.id,
+                n: record.full_name,
+                e: record.email || "—",
+                ph: record.phone || "—",
+                d: record.department || "General",
+                j: record.joined_date ? new Date(record.joined_date).getFullYear() : new Date().getFullYear(),
+                status: record.status || "active",
               }));
-              setMembers((prev) => [...prev, ...newItems]);
+              setMembers((prev) => [...savedRecords, ...prev]);
               setActivity((prev) => [
                 {
-                  t: `Imported ${newItems.length} members from roster`,
+                  t: `Imported ${savedRecords.length} members from roster`,
                   w: "Just now",
-                  i: "PDF",
+                  i: "IMP",
                 },
                 ...prev,
               ]);
-              showToast(`${newItems.length} members imported to dashboard`);
+              showToast(`${savedRecords.length} members imported to dashboard`);
             } else {
               const response = await fetch("/api/members", {
                 method: "POST",
@@ -2537,7 +2515,7 @@ export default function ReddoxPortalDashboard() {
               return;
             }
             setGiving([
-              { id: Date.now(), ...gift, w: gift.w || "Nov 07", month: gift.month || "Nov 2026" },
+              { id: result.record?.id || Date.now(), ...gift, w: gift.w || "Today", month: gift.month || new Date().toLocaleString("en-NG", { month: "short", year: "numeric" }) },
               ...giving,
             ]);
             const mName = getMemberName(gift.m);
@@ -2666,9 +2644,11 @@ export default function ReddoxPortalDashboard() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 n: vis.n,
+                ph: vis.ph,
                 w: vis.w,
                 nt: vis.nt,
-                visit_date: vis.d === "Today" ? new Date().toISOString().slice(0, 10) : undefined,
+                date_of_birth: vis.dob || undefined,
+                visit_date: vis.visitDate || undefined,
               }),
             });
             const result = await response.json();
@@ -2890,14 +2870,18 @@ function DashboardView({
             <div className="portal-ico">
               <SvgIcon name="users" />
             </div>
-            <span className="portal-trend pos">↑ +2 every Sunday</span>
+            <span className={`portal-trend ${memberCount > 0 ? "pos" : "gold"}`}>
+              {memberCount > 0 ? "Active Directory" : "0 Recorded"}
+            </span>
           </div>
           <span className="portal-st-lbl">Total Members</span>
           <div className="portal-st-val-row">
             <b>{memberCount}</b>
           </div>
           <span className="portal-st-sub" suppressHydrationWarning>
-            {`${memberCount.toLocaleString("en-NG")} active members · +2 this week`}
+            {memberCount > 0
+              ? `${memberCount.toLocaleString("en-NG")} active ${memberCount === 1 ? "member" : "members"}`
+              : "Upload a spreadsheet or add members"}
           </span>
         </div>
 
@@ -2907,15 +2891,18 @@ function DashboardView({
             <div className="portal-ico" style={{ background: "#e6f4ea", color: "#137333" }}>
               <SvgIcon name="check" />
             </div>
-            <span className="portal-trend pos">↑ +5% vs prev</span>
+            <span className={`portal-trend ${lastSessionTotal > 0 ? "pos" : "gold"}`}>
+              {lastSessionTotal > 0 ? `${lastSessionTotal} Checked In` : "No Check-Ins"}
+            </span>
           </div>
           <span className="portal-st-lbl">Sunday Attendance</span>
           <div className="portal-st-val-row">
             <b>{attendancePct}%</b>
           </div>
           <span className="portal-st-sub">
-            {lastSession.p.length} of {memberCount} present · {lastSession.d}
-            {lastSessionTotal} checked in · {lastSession.d}
+            {lastSessionTotal > 0
+              ? `${lastSessionTotal} of ${memberCount} present · ${lastSession.d}`
+              : "No service attendance recorded yet"}
           </span>
         </div>
 
@@ -2925,14 +2912,18 @@ function DashboardView({
             <div className="portal-ico">
               <SvgIcon name="uplus" />
             </div>
-            <span className="portal-trend pos">↑ +2 every Sunday</span>
+            <span className={`portal-trend ${visitors.length > 0 ? "pos" : "gold"}`}>
+              {visitors.length > 0 ? `${visitors.filter((v: any) => v.s === "New").length} New` : "0 Recorded"}
+            </span>
           </div>
           <span className="portal-st-lbl">First-Timers</span>
           <div className="portal-st-val-row">
-            <b>48</b>
+            <b>{visitors.length}</b>
           </div>
           <span className="portal-st-sub">
-            48 recorded · 2 new this week
+            {visitors.length > 0
+              ? `${visitors.length} first-timer${visitors.length === 1 ? "" : "s"} recorded`
+              : "No first-timers recorded yet"}
           </span>
         </div>
 
@@ -2942,14 +2933,16 @@ function DashboardView({
             <div className="portal-ico">
               <SvgIcon name="shield" />
             </div>
-            <span className="portal-trend warn">2 Pending</span>
+            <span className={`portal-trend ${pendingVisitors > 0 ? "warn" : "pos"}`}>
+              {pendingVisitors > 0 ? `${pendingVisitors} Pending` : "0 Pending"}
+            </span>
           </div>
           <span className="portal-st-lbl">Visitors to Follow Up</span>
           <div className="portal-st-val-row">
             <b>{pendingVisitors}</b>
           </div>
           <span className="portal-st-sub">
-            of {visitors.length} visitors · 2 pending call
+            of {visitors.length} {visitors.length === 1 ? "visitor" : "visitors"} · {pendingVisitors} pending call
           </span>
         </div>
 
@@ -2959,13 +2952,17 @@ function DashboardView({
             <div className="portal-ico">
               <SvgIcon name="coin" />
             </div>
-            <span className="portal-trend pos">This Month</span>
+            <span className={`portal-trend ${giving.length > 0 ? "pos" : "gold"}`}>
+              {giving.length > 0 ? "Recorded" : "₦0 Total"}
+            </span>
           </div>
           <span className="portal-st-lbl">Giving Recorded</span>
           <div className="portal-st-val-row">
             <b>{formatNaira(totalGiving)}</b>
           </div>
-          <span className="portal-st-sub">{giving.length} contributions received</span>
+          <span className="portal-st-sub">
+            {giving.length} {giving.length === 1 ? "contribution" : "contributions"} received
+          </span>
         </div>
       </div>
 
@@ -3052,13 +3049,20 @@ function DashboardView({
       {/* Recent Activity Feed */}
       <div className="portal-cd">
         <h3>Recent activity</h3>
-        {activity.slice(0, 5).map((act: any, idx: number) => (
-          <div key={idx} className="portal-li">
-            <span className="portal-a">{act.i}</span>
-            <p>{act.t}</p>
-            <small>{act.w}</small>
+        {activity.length ? (
+          activity.slice(0, 5).map((act: any, idx: number) => (
+            <div key={idx} className="portal-li">
+              <span className="portal-a">{act.i}</span>
+              <p>{act.t}</p>
+              <small>{act.w}</small>
+            </div>
+          ))
+        ) : (
+          <div className="portal-emp" style={{ padding: "24px 16px" }}>
+            <h3>No activity recorded yet</h3>
+            <p>Activity will appear here as you add members, record giving, or mark attendance.</p>
           </div>
-        ))}
+        )}
       </div>
     </>
   );
@@ -3360,8 +3364,13 @@ function AttendanceView({
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    const isInvalidPlaceholder = (val: string) =>
+      /^https?:\/\/(your-site\.)?vercel\.app\/?$/i.test(val.trim());
+
     const savedPublicBase = localStorage.getItem("reddox_public_base_url");
-    if (savedPublicBase) {
+    if (savedPublicBase && isInvalidPlaceholder(savedPublicBase)) {
+      localStorage.removeItem("reddox_public_base_url");
+    } else if (savedPublicBase) {
       const clean = savedPublicBase.replace(/\/+$/, "");
       setQrBaseUrl(clean);
       setCustomDomainInput(clean);
@@ -3370,7 +3379,7 @@ function AttendanceView({
 
     const envUrl =
       process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "";
-    if (envUrl && !/localhost|127\.0\.0\.1/i.test(envUrl)) {
+    if (envUrl && !/localhost|127\.0\.0\.1/i.test(envUrl) && !isInvalidPlaceholder(envUrl)) {
       const clean = envUrl.replace(/\/+$/, "");
       setQrBaseUrl(clean);
       setCustomDomainInput(clean);
@@ -3392,13 +3401,19 @@ function AttendanceView({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         const resolved = data?.publicUrl || data?.lanUrl || "";
-        if (resolved) {
+        if (resolved && !isInvalidPlaceholder(String(resolved))) {
           const clean = String(resolved).replace(/\/+$/, "");
           setQrBaseUrl(clean);
           setCustomDomainInput(clean);
+        } else {
+          setQrBaseUrl(window.location.origin);
+          setCustomDomainInput(window.location.origin);
         }
       })
-      .catch(() => { });
+      .catch(() => {
+        setQrBaseUrl(window.location.origin);
+        setCustomDomainInput(window.location.origin);
+      });
   }, []);
 
   const liveCheckInUrl = qrBaseUrl
@@ -5851,6 +5866,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                           <div>
                             <strong>{v.n}</strong>
                             {v.ph && <small style={{ display: "block", color: "var(--mu)" }}>{v.ph}</small>}
+                            {v.dob && <small style={{ display: "block", color: "var(--mu)" }}>DOB: {v.dob}</small>}
                           </div>
                         </div>
                       </td>
@@ -5901,7 +5917,10 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                       <span className="portal-a">{getInitials(v.n)}</span>
                       <div style={{ minWidth: 0 }}>
                         <strong style={{ display: "block", fontSize: 14 }}>{v.n}</strong>
-                        <small style={{ fontSize: 12 }}>{v.d} &middot; Assigned: {v.w || "Unassigned"}</small>
+                        <small style={{ fontSize: 12 }}>
+                          {v.d} &middot; Assigned: {v.w || "Unassigned"}
+                          {v.dob ? ` · DOB: ${v.dob}` : ""}
+                        </small>
                       </div>
                     </div>
                   </div>
@@ -8239,24 +8258,19 @@ function SettingsView({
               const fileName = file.name.toLowerCase();
 
               try {
-      if (fileName.endsWith(".csv") || fileName.endsWith(".txt")) {
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-              const parsed = lines
-          .map((line, idx) => {
-            const parts = line.split(/[,;\t]/);
-              const n = parts[0]?.trim() || "";
-              if (!n || /^(name|full name|s\/n|no|id)$/i.test(n)) return null;
-              return {
-                n,
-                e: parts[1]?.includes("@") ? parts[1].trim() : `${n.toLowerCase().replace(/[^a-z]/g, "")}@gmail.com`,
-              ph: parts[2]?.trim() || `080${Math.floor(10000000 + Math.random() * 90000000)}`,
-              d: parts[3]?.trim() || DEPARTMENTS[idx % DEPARTMENTS.length],
-            };
-          })
-              .filter(Boolean) as {n: string; e: string; ph: string; d: string }[];
-
-              setExtractedMembers(parsed);
+      if (
+        fileName.endsWith(".csv") ||
+        fileName.endsWith(".tsv") ||
+        fileName.endsWith(".txt") ||
+        fileName.endsWith(".xlsx") ||
+        fileName.endsWith(".xls")
+      ) {
+        const parsed = await parseMemberSpreadsheet(file);
+        if (parsed.length > 0) {
+          setExtractedMembers(parsed);
+        } else {
+          setUploadError("No member rows were found in this spreadsheet. Check that it has a Name column.");
+        }
       } else if (fileName.endsWith(".pdf")) {
         const buffer = await file.arrayBuffer();
               const extracted = await parsePdfRoster(buffer);
@@ -8409,7 +8423,7 @@ function SettingsView({
                       <input
                         ref={fileInputRef}
                         type="file"
-                        accept=".pdf,image/*,.csv,.txt"
+                        accept=".xlsx,.xls,.csv,.tsv,.txt,.pdf,image/*"
                         style={{ display: "none" }}
                         onChange={handleFileUpload}
                       />
@@ -8422,16 +8436,16 @@ function SettingsView({
                           <div className="portal-dropzone-icon">
                             <SvgIcon name="upload" />
                           </div>
-                          <h4>Upload Member List (PDF or Image)</h4>
-                          <p>Click or drag a PDF roster or photo of your member register</p>
+                          <h4>Upload Member List (Spreadsheet, PDF or Image)</h4>
+                          <p>Click or drag an XLSX/CSV spreadsheet, PDF roster, or photo</p>
                           <div className="portal-file-badge">
                             <SvgIcon name="file" />
-                            <span>PDF (Recommended)</span>
+                            <span>XLSX / CSV</span>
+                            <span className="portal-dot-sep">·</span>
+                            <span>PDF</span>
                             <span className="portal-dot-sep">·</span>
                             <SvgIcon name="image" />
                             <span>Photo / Image</span>
-                            <span className="portal-dot-sep">·</span>
-                            <span>CSV</span>
                           </div>
                         </div>
                       ) : (
@@ -8777,10 +8791,16 @@ function SettingsView({
               const fileInputRef = useRef<HTMLInputElement>(null);
                 const manualFileInputRef = useRef<HTMLInputElement>(null);
 
-                  const [memberId, setMemberId] = useState(members[0]?.id || 1);
+                  const [memberId, setMemberId] = useState<string>(members[0]?.id ? String(members[0].id) : "");
                   const [type, setType] = useState("Tithe");
                   const [amount, setAmount] = useState("");
                   const [error, setError] = useState("");
+
+                  useEffect(() => {
+                    if (!memberId && members[0]?.id) {
+                      setMemberId(String(members[0].id));
+                    }
+                  }, [members, memberId]);
 
                   // Receipt image attachment state
                   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -8824,7 +8844,7 @@ function SettingsView({
                         return;
     }
                         onSave({
-                          m: Number(memberId),
+                          m: memberId || null,
                         t: type,
                         a,
                         receiptImage: receiptPreview || undefined,
@@ -8863,13 +8883,19 @@ function SettingsView({
                                   <label>Member Donor</label>
                                   <select
                                     value={memberId}
-                                    onChange={(e) => setMemberId(Number(e.target.value))}
+                                    onChange={(e) => setMemberId(e.target.value)}
                                   >
+                                    {members.length === 0 && (
+                                      <option value="">General / Unlinked Giving</option>
+                                    )}
                                     {members.map((m: any) => (
-                                      <option key={m.id} value={m.id}>
+                                      <option key={m.id} value={String(m.id)}>
                                         {m.n} ({m.d})
                                       </option>
                                     ))}
+                                    {members.length > 0 && (
+                                      <option value="">Anonymous / Unlisted Donor</option>
+                                    )}
                                   </select>
                                 </div>
 
@@ -9033,13 +9059,19 @@ function SettingsView({
                                         <label>Member Donor</label>
                                         <select
                                           value={memberId}
-                                          onChange={(e) => setMemberId(Number(e.target.value))}
+                                          onChange={(e) => setMemberId(e.target.value)}
                                         >
+                                          {members.length === 0 && (
+                                            <option value="">General / Unlinked Giving</option>
+                                          )}
                                           {members.map((m: any) => (
-                                            <option key={m.id} value={m.id}>
+                                            <option key={m.id} value={String(m.id)}>
                                               {m.n} ({m.d})
                                             </option>
                                           ))}
+                                          {members.length > 0 && (
+                                            <option value="">Anonymous / Unlisted Donor</option>
+                                          )}
                                         </select>
                                       </div>
 
@@ -9579,6 +9611,8 @@ function SettingsView({
                                    ===================================================================== */
                                 function RecordVisitorModal({staff, onClose, onSave}: any) {
   const [name, setName] = useState("");
+                                const [phone, setPhone] = useState("");
+                                const [dob, setDob] = useState("");
                                 const [dateStr, setDateStr] = useState("");
                                 const [worker, setWorker] = useState(staff[0]?.n || "Pastor Adewale");
                                 const [notes, setNotes] = useState("");
@@ -9596,7 +9630,16 @@ function SettingsView({
                                 day: "numeric",
       })
                                 : "Today";
-                                onSave({n: name.trim(), d, w: worker, s: "New", nt: notes.trim() });
+                                onSave({
+                                  n: name.trim(),
+                                  ph: phone.trim(),
+                                  dob: dob || undefined,
+                                  visitDate: dateStr || new Date().toISOString().slice(0, 10),
+                                  d,
+                                  w: worker,
+                                  s: "New",
+                                  nt: notes.trim(),
+                                });
   };
 
                                 return (
@@ -9623,12 +9666,33 @@ function SettingsView({
                                     </div>
 
                                     <div className="portal-fi">
-                                      <label>Visit Date</label>
+                                      <label>Phone / WhatsApp Number (Optional)</label>
                                       <input
-                                        type="date"
-                                        value={dateStr}
-                                        onChange={(e) => setDateStr(e.target.value)}
+                                        type="tel"
+                                        placeholder="e.g. 0803 123 4567"
+                                        value={phone}
+                                        onChange={(e) => setPhone(e.target.value)}
                                       />
+                                    </div>
+
+                                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                                      <div className="portal-fi">
+                                        <label>Visit Date</label>
+                                        <input
+                                          type="date"
+                                          value={dateStr}
+                                          onChange={(e) => setDateStr(e.target.value)}
+                                        />
+                                      </div>
+
+                                      <div className="portal-fi">
+                                        <label>Date of Birth</label>
+                                        <input
+                                          type="date"
+                                          value={dob}
+                                          onChange={(e) => setDob(e.target.value)}
+                                        />
+                                      </div>
                                     </div>
 
                                     <div className="portal-fi">

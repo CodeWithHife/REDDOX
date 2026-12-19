@@ -92,6 +92,7 @@ function CheckInContent() {
   // Visitor Form State
   const [visName, setVisName] = useState("");
   const [visPhone, setVisPhone] = useState("");
+  const [visDob, setVisDob] = useState("");
   const [visGender, setVisGender] = useState("Female");
   const [visDept, setVisDept] = useState("General");
   const [visInvitedBy, setVisInvitedBy] = useState("");
@@ -219,6 +220,7 @@ function CheckInContent() {
     phone?: string;
     email?: string;
     gender?: string;
+    dob?: string;
     invitedBy?: string;
     notes?: string;
     time: string;
@@ -290,6 +292,7 @@ function CheckInContent() {
           id: Date.now(),
           n: payload.name,
           ph: payload.phone || "—",
+          dob: payload.dob || "",
           g: payload.gender || "Female",
           w: payload.invitedBy || "QR Live Check-In",
           dept: payload.dept || "General",
@@ -442,6 +445,7 @@ function CheckInContent() {
           mode: "visitor",
           name: visName.trim(),
           phone: visPhone.trim(),
+          dateOfBirth: visDob || undefined,
           gender: visGender,
           dept: visDept,
           invitedBy: visInvitedBy.trim() || "QR Live Check-In",
@@ -456,6 +460,7 @@ function CheckInContent() {
       mode: "visitor",
       name: visName.trim(),
       phone: visPhone.trim(),
+      dob: visDob || undefined,
       gender: visGender,
       dept: visDept,
       invitedBy: visInvitedBy.trim() || "QR Live Check-In",
@@ -467,6 +472,7 @@ function CheckInContent() {
     setLiveCount((c) => c + 1);
     setVisName("");
     setVisPhone("");
+    setVisDob("");
     setVisInvitedBy("");
     setVisNotes("");
     setSubmitting(false);
@@ -873,6 +879,15 @@ function CheckInContent() {
                       setErrorMsg("");
                     }}
                     required
+                  />
+                </div>
+
+                <div className="portal-fi" style={{ marginBottom: 0 }}>
+                  <label>Date of Birth (Optional)</label>
+                  <input
+                    type="date"
+                    value={visDob}
+                    onChange={(e) => setVisDob(e.target.value)}
                   />
                 </div>
 

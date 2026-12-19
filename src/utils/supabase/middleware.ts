@@ -2,7 +2,9 @@ import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const supabaseKey =
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 export const createClient = async (request: NextRequest) => {
   let supabaseResponse = NextResponse.next({
@@ -10,6 +12,10 @@ export const createClient = async (request: NextRequest) => {
       headers: request.headers,
     },
   });
+
+  if (!supabaseUrl || !supabaseKey) {
+    return supabaseResponse;
+  }
 
   const supabase = createServerClient(
     supabaseUrl!,
@@ -40,7 +46,12 @@ export const createClient = async (request: NextRequest) => {
     "/dashboard", "/members", "/attendance", "/events", "/finances", "/visitors",
     "/sermons", "/reports", "/staff", "/notifications", "/settings", "/onboarding", "/church-memory",
   ];
-  const protectedRoutes = pathname === "/portal" || pathname.startsWith("/portal/") && pathname !== "/portal/login" || protectedRouteNames.includes(pathname);
+  const protectedRoutes =
+    pathname === "/portal" ||
+    (pathname.startsWith("/portal/") &&
+      pathname !== "/portal/login" &&
+      pathname !== "/portal/checkin") ||
+    protectedRouteNames.includes(pathname);
 
   if (pathname === "/login") {
     const redirectUrl = request.nextUrl.clone();

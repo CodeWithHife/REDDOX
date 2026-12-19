@@ -55,11 +55,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: "A valid amount is required" }, { status: 400 });
     }
 
+    const rawMemberId = body.member_id ? String(body.member_id).trim() : "";
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawMemberId);
+
     const { data, error } = await context.supabase
       .from("finances")
       .insert({
         church_id: context.churchId,
-        member_id: body.member_id || null,
+        member_id: isUuid ? rawMemberId : null,
         transaction_type: body.transaction_type,
         category: body.category,
         amount,

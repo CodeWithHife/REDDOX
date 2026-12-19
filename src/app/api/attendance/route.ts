@@ -28,6 +28,7 @@ export interface LiveCheckInRecord {
   phone?: string;
   email?: string;
   gender?: string;
+  dateOfBirth?: string;
   invitedBy?: string;
   notes?: string;
   time: string;
@@ -51,11 +52,22 @@ const store: AttendanceStore =
     records: new Map<string, LiveCheckInRecord[]>(),
   });
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const eventId = searchParams.get("eventId");
 
   if (eventId) {
+    if (!UUID_RE.test(eventId)) {
+      return NextResponse.json({
+        success: true,
+        records: store.records.get(eventId) || [],
+        members: [],
+        visitors: [],
+      });
+    }
+
     const context = await getChurchContext();
     if (!context.user || !context.churchId) {
       return NextResponse.json({ success: false, error: context.error }, { status: context.error === "Unauthorized" ? 401 : 400 });
@@ -109,6 +121,12 @@ export async function POST(request: Request) {
       const visitorId = body.visitor_id || body.visitorId || null;
       if (!memberId && !visitorId) {
         return NextResponse.json({ success: false, error: "Member or visitor id is required" }, { status: 400 });
+      }
+      if (!UUID_RE.test(eventId) || (memberId && !UUID_RE.test(String(memberId))) || (visitorId && !UUID_RE.test(String(visitorId)))) {
+        return NextResponse.json({
+          success: true,
+          record: { id: `local-${Date.now()}`, event_id: eventId, member_id: memberId, visitor_id: visitorId },
+        });
       }
 
       const { data, error } = await context.supabase
@@ -196,6 +214,7 @@ export async function POST(request: Request) {
       phone: body?.phone ? String(body.phone) : "",
       email: body?.email ? String(body.email) : "",
       gender: body?.gender ? String(body.gender) : "Female",
+      dateOfBirth: body?.dateOfBirth || body?.date_of_birth ? String(body.dateOfBirth || body.date_of_birth) : "",
       invitedBy: body?.invitedBy ? String(body.invitedBy) : "Live Link",
       notes: body?.notes ? String(body.notes) : "",
       time: timeFormatted,
@@ -246,6 +265,7 @@ export async function DELETE(request: Request) {
   const visitorId = body.visitor_id || body.visitorId || url.searchParams.get("visitorId") || null;
 
   if (!eventId) return NextResponse.json({ success: false, error: "Event id is required" }, { status: 400 });
+  if (!UUID_RE.test(eventId)) return NextResponse.json({ success: true });
 
   let query = context.supabase
     .from("attendance")

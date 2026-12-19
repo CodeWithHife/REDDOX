@@ -39,6 +39,40 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+
+    if (Array.isArray(body.members)) {
+      const rows = body.members
+        .map((m: any) => {
+          const name = String(m.full_name || m.n || "").trim();
+          if (!name) return null;
+          return {
+            church_id: context.churchId,
+            full_name: name,
+            email: m.email || (m.e && m.e !== "—" ? m.e : null),
+            phone: m.phone || (m.ph && m.ph !== "—" ? m.ph : null),
+            gender: m.gender || null,
+            date_of_birth: m.date_of_birth || m.birthday || null,
+            address: m.address || null,
+            department: m.department || m.d || "General",
+            status: m.status || "active",
+            joined_date: m.joined_date || new Date().toISOString().slice(0, 10),
+          };
+        })
+        .filter(Boolean);
+
+      if (rows.length === 0) {
+        return NextResponse.json({ success: false, error: "No valid members found to import" }, { status: 400 });
+      }
+
+      const { data, error } = await context.supabase
+        .from("members")
+        .insert(rows)
+        .select("*");
+
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, records: data || [] });
+    }
+
     const fullName = String(body.full_name || body.n || "").trim();
     if (!fullName) return NextResponse.json({ success: false, error: "Member name is required" }, { status: 400 });
 
@@ -47,8 +81,8 @@ export async function POST(request: Request) {
       .insert({
         church_id: context.churchId,
         full_name: fullName,
-        email: body.email || body.e || null,
-        phone: body.phone || body.ph || null,
+        email: body.email || (body.e && body.e !== "—" ? body.e : null),
+        phone: body.phone || (body.ph && body.ph !== "—" ? body.ph : null),
         gender: body.gender || null,
         date_of_birth: body.date_of_birth || body.birthday || null,
         address: body.address || null,

@@ -22,16 +22,39 @@ const DENOMINATIONS = [
   "Other",
 ];
 
+const SERVICE_TIMES = [
+  "07:30 AM",
+  "08:00 AM",
+  "09:00 AM",
+  "09:30 AM",
+  "10:00 AM",
+  "10:30 AM",
+  "11:00 AM",
+];
+
+const CURRENCIES = [
+  { code: "NGN", label: "NGN (₦) — Nigerian Naira" },
+  { code: "USD", label: "USD ($) — US Dollar" },
+  { code: "GBP", label: "GBP (£) — British Pound" },
+  { code: "EUR", label: "EUR (€) — Euro" },
+  { code: "GHS", label: "GHS (₵) — Ghanaian Cedi" },
+  { code: "KES", label: "KES (KSh) — Kenyan Shilling" },
+];
+
 const ONBOARDING_STORAGE_KEY = "reddox-onboarding-draft";
 
 export interface OnboardingData {
+  pastorName: string;
   addr: string;
   city: string;
+  stateRegion: string;
   phone: string;
   den: string;
   denO: string;
   members: string;
   branches: string;
+  serviceTime: string;
+  currency: string;
   imp: "yes" | "no";
   logoUrl?: string | null;
   logoName?: string;
@@ -46,8 +69,8 @@ export default function OnboardingPage() {
   // Signed-in Church Account Details
   const [account, setAccount] = useState({
     church: "Grace Chapel",
-    name: "Pastor Adewale",
-    email: "adewale@gracechapel.org",
+    name: "Church Admin",
+    email: "",
   });
 
   const [step, setStep] = useState(1);
@@ -59,58 +82,105 @@ export default function OnboardingPage() {
 
   // Form State
   const [formData, setFormData] = useState<OnboardingData>({
+    pastorName: "",
     addr: "",
     city: "",
+    stateRegion: "",
     phone: "",
     den: "",
     denO: "",
     members: "",
     branches: "1",
+    serviceTime: "09:00 AM",
+    currency: "NGN",
     imp: "no",
     logoUrl: null,
     logoName: "",
+    spreadsheetName: "",
+    importedMembers: [],
   });
 
   const [logoError, setLogoError] = useState("");
   const [spreadsheetError, setSpreadsheetError] = useState("");
   const [parsingSpreadsheet, setParsingSpreadsheet] = useState(false);
 
-  // Load registered church data & draft from localStorage
+  // Load registered church data from Supabase Auth + localStorage draft
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      // 1. Check if user just signed up with church details
-      const registeredChurch = localStorage.getItem("reddox_pending_signup");
-      if (registeredChurch) {
-        try {
-          const reg = JSON.parse(registeredChurch);
-          setAccount({
-            church: reg.churchName || "Grace Chapel",
-            name: reg.pastorName || user?.name || "Pastor " + (reg.churchName ? reg.churchName.split(" ")[0] : "Adewale"),
-            email: reg.email || user?.email || "pastor@gracechapel.org",
-          });
-        } catch (e) {
-          // fallback
+    let active = true;
+
+    const hydrateOnboarding = async () => {
+      let resolvedChurch = "Grace Chapel";
+      let resolvedName = user?.name || "Church Admin";
+      let resolvedEmail = user?.email || "";
+
+      if (typeof window !== "undefined") {
+        const registeredChurch = localStorage.getItem("reddox_pending_signup");
+        if (registeredChurch) {
+          try {
+            const reg = JSON.parse(registeredChurch);
+            if (reg.churchName) resolvedChurch = reg.churchName;
+            if (reg.pastorName) resolvedName = reg.pastorName;
+            if (reg.email) resolvedEmail = reg.email;
+          } catch {
+            // ignore
+          }
         }
-      } else if (user) {
-        setAccount({
-          church: "Grace Chapel",
-          name: user.name || "Pastor Adewale",
-          email: user.email || "adewale@gracechapel.org",
-        });
       }
 
-      // 2. Load draft if exists
       try {
-        const draft = localStorage.getItem(ONBOARDING_STORAGE_KEY);
-        if (draft) {
-          const parsed = JSON.parse(draft);
-          if (parsed.d) setFormData((prev) => ({ ...prev, ...parsed.d }));
-          if (parsed.step && parsed.step >= 1 && parsed.step <= 3) setStep(parsed.step);
+        const supabase = createClient();
+        const { data } = await supabase.auth.getUser();
+        const sbUser = data?.user;
+        if (sbUser) {
+          resolvedChurch =
+            (sbUser.user_metadata?.church_name as string) || resolvedChurch;
+          resolvedName =
+            (sbUser.user_metadata?.full_name as string) || resolvedName;
+          resolvedEmail = sbUser.email || resolvedEmail;
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
-    }
+
+      if (!active) return;
+      setAccount({
+        church: resolvedChurch,
+        name: resolvedName,
+        email: resolvedEmail,
+      });
+
+      if (typeof window !== "undefined") {
+        try {
+          const draft = localStorage.getItem(ONBOARDING_STORAGE_KEY);
+          if (draft) {
+            const parsed = JSON.parse(draft);
+            if (parsed.d) {
+              setFormData((prev) => ({
+                ...prev,
+                ...parsed.d,
+                pastorName: parsed.d.pastorName || resolvedName,
+              }));
+            } else {
+              setFormData((prev) => ({ ...prev, pastorName: resolvedName }));
+            }
+            if (parsed.step && parsed.step >= 1 && parsed.step <= 3) setStep(parsed.step);
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      setFormData((prev) => ({
+        ...prev,
+        pastorName: prev.pastorName || resolvedName,
+      }));
+    };
+
+    void hydrateOnboarding();
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   // Save draft
@@ -121,34 +191,40 @@ export default function OnboardingPage() {
           ONBOARDING_STORAGE_KEY,
           JSON.stringify({ step: currentStep, d: updatedData })
         );
-      } catch (e) {
+      } catch {
         // storage quota exceeded or disabled
       }
     }
   };
 
   const getInitials = (n: string) => {
-    return n
-      .split(" ")
-      .map((w) => w[0])
-      .slice(0, 2)
-      .join("")
-      .toUpperCase();
+    return (
+      n
+        .split(" ")
+        .filter(Boolean)
+        .map((w) => w[0])
+        .slice(0, 2)
+        .join("")
+        .toUpperCase() || "CH"
+    );
   };
 
   // Step 1 Validation
   const validateStep1 = () => {
     const errs: Record<string, string> = {};
+    if ((formData.pastorName || account.name).trim().length < 2) {
+      errs.pastorName = "Enter the Lead Pastor or primary administrator's full name.";
+    }
     if (formData.addr.trim().length < 5) {
-      errs.addr = "Enter your church’s address or location (at least 5 characters).";
+      errs.addr = "Enter your church’s street address or landmark (at least 5 characters).";
     }
     if (formData.city.trim().length < 2) {
-      errs.city = "Enter the city where your church is located.";
+      errs.city = "Enter the city or town where your church is located.";
     }
 
     const cleanPhone = formData.phone.replace(/[\s\-().]/g, "");
     if (!cleanPhone) {
-      errs.phone = "Enter a phone number for your church.";
+      errs.phone = "Enter a church contact or WhatsApp phone number.";
     } else if (!/^\+?\d{7,15}$/.test(cleanPhone)) {
       errs.phone = "Enter a valid phone number, for example 0801 234 5678.";
     }
@@ -216,7 +292,7 @@ export default function OnboardingPage() {
   };
 
   const handleSkipStep2 = () => {
-    const updated = {
+    const updated: OnboardingData = {
       ...formData,
       members: "",
       branches: formData.branches || "1",
@@ -283,6 +359,22 @@ export default function OnboardingPage() {
     }
   };
 
+  const downloadSampleCsv = () => {
+    const csv = [
+      "Full Name,Email,Phone,Department",
+      "Adaeze Okoye,adaeze@example.com,08031234567,Choir",
+      "Tunde Bakare,tunde@example.com,08059876543,Ushering",
+      "Grace Eze,grace@example.com,08123456789,Children",
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "reddox_members_template.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Complete Onboarding & Save
   const handleFinish = async () => {
     if (busy) return;
@@ -319,16 +411,21 @@ export default function OnboardingPage() {
       }
 
       const userId = authData.user.id;
-      const denomination = formData.den === "Other" ? formData.denO || "Other" : formData.den || "Pentecostal";
+      const resolvedOwnerName = formData.pastorName.trim() || account.name;
+      const denomination =
+        formData.den === "Other" ? formData.denO || "Other" : formData.den || "Pentecostal";
+      const fullCity = formData.stateRegion.trim()
+        ? `${formData.city.trim()}, ${formData.stateRegion.trim()}`
+        : formData.city.trim();
 
       const { data: church, error: churchError } = await supabase
         .from("churches")
         .insert({
           name: account.church,
-          address: formData.addr,
-          city: formData.city,
-          phone: formData.phone,
-          currency: "NGN",
+          address: formData.addr.trim(),
+          city: fullCity,
+          phone: formData.phone.trim(),
+          currency: formData.currency || "NGN",
         })
         .select("id")
         .single();
@@ -341,8 +438,8 @@ export default function OnboardingPage() {
         .from("profiles")
         .upsert({
           id: userId,
-          full_name: account.name,
-          phone: formData.phone,
+          full_name: resolvedOwnerName,
+          phone: formData.phone.trim(),
           church_id: church.id,
           role: "admin",
           onboarding_completed: true,
@@ -366,13 +463,15 @@ export default function OnboardingPage() {
 
       const profile = {
         churchName: account.church,
-        pastorName: account.name,
+        pastorName: resolvedOwnerName,
         contactEmail: account.email,
-        address: formData.addr,
-        city: formData.city,
-        phone: formData.phone,
+        address: formData.addr.trim(),
+        city: fullCity,
+        phone: formData.phone.trim(),
         denomination,
         branchesCount: parseInt(formData.branches, 10) || 1,
+        serviceTime: formData.serviceTime || "09:00 AM",
+        currency: formData.currency || "NGN",
         approximateMembers: formData.members ? parseInt(formData.members, 10) : 0,
         importPreference: formData.imp,
         logoUrl: formData.logoUrl,
@@ -401,6 +500,8 @@ export default function OnboardingPage() {
   const denominationDisplay =
     formData.den === "Other" ? formData.denO || "Other" : formData.den;
 
+  const ownerDisplayName = formData.pastorName.trim() || account.name;
+
   return (
     <div className="onboarding-shell">
       {/* Background Luminous Glow */}
@@ -417,7 +518,9 @@ export default function OnboardingPage() {
           </span>
           <span>REDDOX</span>
         </Link>
-        <div className="ob-who">Signed in as {account.email}</div>
+        <div className="ob-who">
+          {account.email ? `Signed in as ${account.email}` : account.church}
+        </div>
       </header>
 
       {/* Main Flow Card */}
@@ -432,10 +535,10 @@ export default function OnboardingPage() {
                   <path d="M28 43l10 10 19-21" />
                 </svg>
               </div>
-              <div className="ob-eyebrow">You’re all set</div>
-              <h1>Welcome to REDDOX, {account.name.split(" ").pop()}</h1>
+              <div className="ob-eyebrow">Workspace ready</div>
+              <h1>Welcome to REDDOX, {ownerDisplayName.split(" ").pop()}</h1>
               <p className="ob-sub" style={{ maxWidth: 460, margin: "0 auto" }}>
-                <b>{account.church}</b>’s workspace is ready to go.
+                <b>{account.church}</b>’s General Admin workspace is set up and ready.
               </p>
               <div className="ob-acts">
                 <button
@@ -458,9 +561,9 @@ export default function OnboardingPage() {
                   <i style={{ width: `${(step - 1) * 50}%` }} />
                 </div>
                 {[
-                  { n: 1, title: "Church info" },
-                  { n: 2, title: "Setup" },
-                  { n: 3, title: "Review" },
+                  { n: 1, title: "Church & Leadership" },
+                  { n: 2, title: "Scale & Import" },
+                  { n: 3, title: "Review & Launch" },
                 ].map((s) => {
                   const isDone = s.n < step;
                   const isCurrent = s.n === step;
@@ -496,21 +599,21 @@ export default function OnboardingPage() {
                 noValidate
               >
                 {step === 1 && (
-                  /* ================= STEP 1: CHURCH INFO ================= */
+                  /* ================= STEP 1: CHURCH & LEADERSHIP ================= */
                   <div>
                     <div className="ob-eyebrow">Step 1 of 3</div>
                     <h1>Complete your church profile</h1>
                     <p className="ob-sub">
-                      Your church is already registered. Just add the details your workspace needs.
+                      Confirm who leads this workspace and where your congregation meets.
                     </p>
 
                     {/* Verified Account Banner */}
                     <div className="ob-acct">
-                      <span className="ob-a">{getInitials(account.name)}</span>
+                      <span className="ob-a">{getInitials(account.church)}</span>
                       <div>
                         <b>{account.church}</b>
                         <small>
-                          {account.name} &middot; {account.email}
+                          General Admin · {account.email || "Verified account"}
                         </small>
                       </div>
                       <svg viewBox="0 0 24 24" aria-label="From your account">
@@ -519,188 +622,241 @@ export default function OnboardingPage() {
                       </svg>
                     </div>
 
-                    {/* Address Field */}
-                    <div className={`ob-fi ${errors.addr ? "bad" : ""}`}>
-                      <label htmlFor="f-addr">Church address or location</label>
-                      <input
-                        id="f-addr"
-                        type="text"
-                        autoComplete="street-address"
-                        placeholder="Street, area or landmark"
-                        value={formData.addr}
-                        onChange={(e) => {
-                          const updated = { ...formData, addr: e.target.value };
-                          setFormData(updated);
-                          if (errors.addr) setErrors({ ...errors, addr: "" });
-                          saveDraft(updated, 1);
-                        }}
-                      />
-                      <div className="ob-er">{errors.addr}</div>
-                    </div>
-
-                    {/* City Field */}
-                    <div className={`ob-fi ${errors.city ? "bad" : ""}`}>
-                      <label htmlFor="f-city">City</label>
-                      <input
-                        id="f-city"
-                        type="text"
-                        autoComplete="address-level2"
-                        placeholder="City or town"
-                        value={formData.city}
-                        onChange={(e) => {
-                          const updated = { ...formData, city: e.target.value };
-                          setFormData(updated);
-                          if (errors.city) setErrors({ ...errors, city: "" });
-                          saveDraft(updated, 1);
-                        }}
-                      />
-                      <div className="ob-er">{errors.city}</div>
-                    </div>
-
-                    {/* Phone Field */}
-                    <div className={`ob-fi ${errors.phone ? "bad" : ""}`}>
-                      <label htmlFor="f-phone">Church phone number</label>
-                      <input
-                        id="f-phone"
-                        type="tel"
-                        autoComplete="tel"
-                        placeholder="0801 234 5678"
-                        value={formData.phone}
-                        onChange={(e) => {
-                          const updated = { ...formData, phone: e.target.value };
-                          setFormData(updated);
-                          if (errors.phone) setErrors({ ...errors, phone: "" });
-                          saveDraft(updated, 1);
-                        }}
-                      />
-                      <div className="ob-er">{errors.phone}</div>
-                    </div>
-
-                    {/* Denomination Field */}
-                    <div className="ob-g2">
-                      <div className="ob-fi">
-                        <label htmlFor="f-den">
-                          <span>Denomination</span>
-                          <span className="ob-opt">Optional</span>
-                        </label>
-                        <select
-                          id="f-den"
-                          value={formData.den}
-                          onChange={(e) => {
-                            const updated = { ...formData, den: e.target.value };
-                            setFormData(updated);
-                            saveDraft(updated, 1);
-                          }}
-                        >
-                          <option value="">Select (optional)</option>
-                          {DENOMINATIONS.map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
+                    {/* Section 1: Leadership & Contact */}
+                    <div className="ob-sec">
+                      <div className="ob-sec-hd">
+                        <span className="ob-sec-title">1. Leadership &amp; Contact</span>
+                        <span className="ob-sec-sub">Primary workspace owner</span>
                       </div>
 
-                      {formData.den === "Other" ? (
-                        <div className={`ob-fi ${errors.denO ? "bad" : ""}`}>
-                          <label htmlFor="f-denO">
-                            <span>Your denomination</span>
-                            <span className="ob-opt">Optional</span>
-                          </label>
+                      <div className="ob-g2">
+                        <div className={`ob-fi ${errors.pastorName ? "bad" : ""}`}>
+                          <label htmlFor="f-pastor">Lead Pastor / Admin Name</label>
                           <input
-                            id="f-denO"
+                            id="f-pastor"
                             type="text"
-                            placeholder="Type it here"
-                            value={formData.denO}
+                            autoComplete="name"
+                            placeholder="e.g. Pastor Tosin Adewale"
+                            value={formData.pastorName}
                             onChange={(e) => {
-                              const updated = { ...formData, denO: e.target.value };
+                              const updated = { ...formData, pastorName: e.target.value };
                               setFormData(updated);
-                              if (errors.denO) setErrors({ ...errors, denO: "" });
+                              if (errors.pastorName) setErrors({ ...errors, pastorName: "" });
                               saveDraft(updated, 1);
                             }}
                           />
-                          <div className="ob-er">{errors.denO}</div>
+                          <div className="ob-er">{errors.pastorName}</div>
                         </div>
-                      ) : (
-                        <div />
-                      )}
+
+                        <div className={`ob-fi ${errors.phone ? "bad" : ""}`}>
+                          <label htmlFor="f-phone">Church Phone / WhatsApp</label>
+                          <input
+                            id="f-phone"
+                            type="tel"
+                            autoComplete="tel"
+                            placeholder="0801 234 5678"
+                            value={formData.phone}
+                            onChange={(e) => {
+                              const updated = { ...formData, phone: e.target.value };
+                              setFormData(updated);
+                              if (errors.phone) setErrors({ ...errors, phone: "" });
+                              saveDraft(updated, 1);
+                            }}
+                          />
+                          <div className="ob-er">{errors.phone}</div>
+                        </div>
+                      </div>
                     </div>
 
-                    {/* Logo Upload Field */}
-                    <div className={`ob-fi ${logoError ? "bad" : ""}`}>
-                      <div className="ob-lab">
-                        <span>Church logo</span>
-                        <span className="ob-opt">Optional</span>
+                    {/* Section 2: Location & Identity */}
+                    <div className="ob-sec">
+                      <div className="ob-sec-hd">
+                        <span className="ob-sec-title">2. Location &amp; Identity</span>
+                        <span className="ob-sec-sub">Used on check-in forms &amp; reports</span>
                       </div>
-                      <label
-                        className="ob-drop"
-                        id="drop"
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.currentTarget.classList.add("ov");
-                        }}
-                        onDragLeave={(e) => {
-                          e.preventDefault();
-                          e.currentTarget.classList.remove("ov");
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          e.currentTarget.classList.remove("ov");
-                          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                            handleLogoFile(e.dataTransfer.files[0]);
-                          }
-                        }}
-                      >
+
+                      <div className={`ob-fi ${errors.addr ? "bad" : ""}`}>
+                        <label htmlFor="f-addr">Street address or landmark</label>
                         <input
-                          id="f-logo"
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          id="f-addr"
+                          type="text"
+                          autoComplete="street-address"
+                          placeholder="e.g. Plot 14 Redemption Way, Leme"
+                          value={formData.addr}
                           onChange={(e) => {
-                            if (e.target.files && e.target.files[0]) {
-                              handleLogoFile(e.target.files[0]);
-                            }
+                            const updated = { ...formData, addr: e.target.value };
+                            setFormData(updated);
+                            if (errors.addr) setErrors({ ...errors, addr: "" });
+                            saveDraft(updated, 1);
                           }}
                         />
-                        <span className="ob-thumb">
-                          {formData.logoUrl ? (
-                            <img alt="Logo preview" src={formData.logoUrl} />
-                          ) : (
-                            <svg viewBox="0 0 24 24">
-                              <rect x="3" y="3" width="18" height="18" rx="3" />
-                              <circle cx="9" cy="9" r="2" />
-                              <path d="m21 15-5-5L5 21" />
-                            </svg>
-                          )}
-                        </span>
-                        <p>
-                          <b>{formData.logoName || "Upload a logo"}</b>
-                          <small>
-                            {formData.logoUrl
-                              ? "Click or drag to replace"
-                              : "PNG, JPG, WebP or SVG, up to 2 MB. Drag and drop works too."}
-                          </small>
-                        </p>
-                        {formData.logoUrl && (
-                          <button
-                            type="button"
-                            className="ob-lk"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              const updated = {
-                                ...formData,
-                                logoUrl: null,
-                                logoName: "",
-                              };
+                        <div className="ob-er">{errors.addr}</div>
+                      </div>
+
+                      <div className="ob-g2">
+                        <div className={`ob-fi ${errors.city ? "bad" : ""}`}>
+                          <label htmlFor="f-city">City / Town</label>
+                          <input
+                            id="f-city"
+                            type="text"
+                            autoComplete="address-level2"
+                            placeholder="e.g. Abeokuta"
+                            value={formData.city}
+                            onChange={(e) => {
+                              const updated = { ...formData, city: e.target.value };
                               setFormData(updated);
-                              setLogoError("");
+                              if (errors.city) setErrors({ ...errors, city: "" });
+                              saveDraft(updated, 1);
+                            }}
+                          />
+                          <div className="ob-er">{errors.city}</div>
+                        </div>
+
+                        <div className="ob-fi">
+                          <label htmlFor="f-state">
+                            <span>State / Region</span>
+                            <span className="ob-opt">Optional</span>
+                          </label>
+                          <input
+                            id="f-state"
+                            type="text"
+                            autoComplete="address-level1"
+                            placeholder="e.g. Ogun State"
+                            value={formData.stateRegion}
+                            onChange={(e) => {
+                              const updated = { ...formData, stateRegion: e.target.value };
+                              setFormData(updated);
+                              saveDraft(updated, 1);
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="ob-g2">
+                        <div className="ob-fi">
+                          <label htmlFor="f-den">
+                            <span>Denomination</span>
+                            <span className="ob-opt">Optional</span>
+                          </label>
+                          <select
+                            id="f-den"
+                            value={formData.den}
+                            onChange={(e) => {
+                              const updated = { ...formData, den: e.target.value };
+                              setFormData(updated);
                               saveDraft(updated, 1);
                             }}
                           >
-                            Remove
-                          </button>
+                            <option value="">Select (optional)</option>
+                            {DENOMINATIONS.map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {formData.den === "Other" ? (
+                          <div className={`ob-fi ${errors.denO ? "bad" : ""}`}>
+                            <label htmlFor="f-denO">
+                              <span>Your denomination</span>
+                              <span className="ob-opt">Optional</span>
+                            </label>
+                            <input
+                              id="f-denO"
+                              type="text"
+                              placeholder="Type it here"
+                              value={formData.denO}
+                              onChange={(e) => {
+                                const updated = { ...formData, denO: e.target.value };
+                                setFormData(updated);
+                                if (errors.denO) setErrors({ ...errors, denO: "" });
+                                saveDraft(updated, 1);
+                              }}
+                            />
+                            <div className="ob-er">{errors.denO}</div>
+                          </div>
+                        ) : (
+                          <div />
                         )}
-                      </label>
-                      <div className="ob-er">{logoError}</div>
+                      </div>
+
+                      {/* Logo Upload Field */}
+                      <div className={`ob-fi ${logoError ? "bad" : ""}`}>
+                        <div className="ob-lab">
+                          <span>Church logo</span>
+                          <span className="ob-opt">Optional · PNG, JPG, SVG</span>
+                        </div>
+                        <label
+                          className="ob-drop"
+                          id="drop"
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.currentTarget.classList.add("ov");
+                          }}
+                          onDragLeave={(e) => {
+                            e.preventDefault();
+                            e.currentTarget.classList.remove("ov");
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            e.currentTarget.classList.remove("ov");
+                            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                              handleLogoFile(e.dataTransfer.files[0]);
+                            }
+                          }}
+                        >
+                          <input
+                            id="f-logo"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                            onChange={(e) => {
+                              if (e.target.files && e.target.files[0]) {
+                                handleLogoFile(e.target.files[0]);
+                              }
+                            }}
+                          />
+                          <span className="ob-thumb">
+                            {formData.logoUrl ? (
+                              <img alt="Logo preview" src={formData.logoUrl} />
+                            ) : (
+                              <svg viewBox="0 0 24 24">
+                                <rect x="3" y="3" width="18" height="18" rx="3" />
+                                <circle cx="9" cy="9" r="2" />
+                                <path d="m21 15-5-5L5 21" />
+                              </svg>
+                            )}
+                          </span>
+                          <p>
+                            <b>{formData.logoName || "Upload church logo"}</b>
+                            <small>
+                              {formData.logoUrl
+                                ? "Click or drag to replace"
+                                : "Up to 2 MB. Shown on your workspace and QR check-in header."}
+                            </small>
+                          </p>
+                          {formData.logoUrl && (
+                            <button
+                              type="button"
+                              className="ob-lk"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                const updated = {
+                                  ...formData,
+                                  logoUrl: null,
+                                  logoName: "",
+                                };
+                                setFormData(updated);
+                                setLogoError("");
+                                saveDraft(updated, 1);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </label>
+                        <div className="ob-er">{logoError}</div>
+                      </div>
                     </div>
 
                     {/* Step 1 Action Bar */}
@@ -719,216 +875,294 @@ export default function OnboardingPage() {
                 )}
 
                 {step === 2 && (
-                  /* ================= STEP 2: SETUP ================= */
+                  /* ================= STEP 2: SCALE & IMPORT ================= */
                   <div>
                     <div className="ob-eyebrow">Step 2 of 3</div>
-                    <h1>Estimate your church size</h1>
+                    <h1>Service schedule &amp; member import</h1>
                     <p className="ob-sub">
-                      Rough answers are fine. Everything here is optional and can be changed in Settings.
+                      Set your worship defaults and optionally upload an existing member spreadsheet.
                     </p>
 
-                    {/* Members Estimate Field */}
-                    <div className={`ob-fi ${errors.members ? "bad" : ""}`}>
-                      <label htmlFor="f-members">
-                        <span>Approximate number of members</span>
-                        <span className="ob-opt">Optional</span>
-                      </label>
-                      <input
-                        id="f-members"
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        placeholder="e.g. 120"
-                        value={formData.members}
-                        onChange={(e) => {
-                          const updated = { ...formData, members: e.target.value };
-                          setFormData(updated);
-                          if (errors.members) setErrors({ ...errors, members: "" });
-                          saveDraft(updated, 2);
-                        }}
-                      />
-                      <div className="ob-hint">A rough estimate helps us tailor your dashboard.</div>
-                      <div className="ob-er">{errors.members}</div>
-                    </div>
-
-                    {/* Branches Stepper Field */}
-                    <div className={`ob-fi ${errors.branches ? "bad" : ""}`}>
-                      <label htmlFor="f-branches">Number of branches</label>
-                      <div className="ob-num">
-                        <button
-                          type="button"
-                          aria-label="Fewer branches"
-                          onClick={() => {
-                            const current = parseInt(formData.branches, 10) || 1;
-                            const nextVal = Math.max(1, current - 1);
-                            const updated = { ...formData, branches: String(nextVal) };
-                            setFormData(updated);
-                            saveDraft(updated, 2);
-                          }}
-                        >
-                          &minus;
-                        </button>
-                        <input
-                          id="f-branches"
-                          type="number"
-                          inputMode="numeric"
-                          min="1"
-                          max="50"
-                          value={formData.branches}
-                          onChange={(e) => {
-                            const updated = { ...formData, branches: e.target.value };
-                            setFormData(updated);
-                            saveDraft(updated, 2);
-                          }}
-                        />
-                        <button
-                          type="button"
-                          aria-label="More branches"
-                          onClick={() => {
-                            const current = parseInt(formData.branches, 10) || 1;
-                            const nextVal = Math.min(50, current + 1);
-                            const updated = { ...formData, branches: String(nextVal) };
-                            setFormData(updated);
-                            saveDraft(updated, 2);
-                          }}
-                        >
-                          +
-                        </button>
+                    {/* Section 1: Congregation & Worship Schedule */}
+                    <div className="ob-sec">
+                      <div className="ob-sec-hd">
+                        <span className="ob-sec-title">1. Congregation &amp; Worship Defaults</span>
+                        <span className="ob-sec-sub">Adjustable anytime in Settings</span>
                       </div>
-                      <div className="ob-hint">Most churches start with 1.</div>
-                      <div className="ob-er">{errors.branches}</div>
-                    </div>
 
-                    {/* Import Records Radio Field */}
-                    <div className="ob-fi">
-                      <div className="ob-lab" id="imp-l">
-                        Do you have existing member records to import?
-                      </div>
-                      <div className="ob-rad" role="radiogroup" aria-labelledby="imp-l">
-                        <label
-                          className={formData.imp === "yes" ? "on" : ""}
-                          onClick={() => {
-                            const updated = { ...formData, imp: "yes" as const };
-                            setFormData(updated);
-                            saveDraft(updated, 2);
-                          }}
-                        >
+                      <div className="ob-g2">
+                        <div className={`ob-fi ${errors.members ? "bad" : ""}`}>
+                          <label htmlFor="f-members">
+                            <span>Approximate members</span>
+                            <span className="ob-opt">Optional</span>
+                          </label>
                           <input
-                            type="radio"
-                            name="imp"
-                            value="yes"
-                            checked={formData.imp === "yes"}
-                            readOnly
+                            id="f-members"
+                            type="number"
+                            inputMode="numeric"
+                            min="0"
+                            placeholder="e.g. 120"
+                            value={formData.members}
+                            onChange={(e) => {
+                              const updated = { ...formData, members: e.target.value };
+                              setFormData(updated);
+                              if (errors.members) setErrors({ ...errors, members: "" });
+                              saveDraft(updated, 2);
+                            }}
                           />
-                          <span className="ob-dot" />
-                          <span>
-                            <b>Yes</b>
-                            <small>I have a list or spreadsheet</small>
-                          </span>
-                        </label>
-                        <label
-                          className={formData.imp === "no" ? "on" : ""}
-                          onClick={() => {
-                            const updated = { ...formData, imp: "no" as const };
-                            setFormData(updated);
-                            saveDraft(updated, 2);
-                          }}
-                        >
-                          <input
-                            type="radio"
-                            name="imp"
-                            value="no"
-                            checked={formData.imp === "no"}
-                            readOnly
-                          />
-                          <span className="ob-dot" />
-                          <span>
-                            <b>No</b>
-                            <small>I’ll start fresh</small>
-                          </span>
-                        </label>
-                      </div>
+                          <div className="ob-er">{errors.members}</div>
+                        </div>
 
-                      {formData.imp === "yes" && (
-                        <div className={`ob-fi ${spreadsheetError ? "bad" : ""}`} style={{ marginTop: 14 }}>
-                          <div className="ob-lab">
-                            <span>Upload your member spreadsheet</span>
-                            <span className="ob-opt">XLSX, CSV, or TXT</span>
+                        <div className={`ob-fi ${errors.branches ? "bad" : ""}`}>
+                          <label htmlFor="f-branches">Number of branches</label>
+                          <div className="ob-num">
+                            <button
+                              type="button"
+                              aria-label="Fewer branches"
+                              onClick={() => {
+                                const current = parseInt(formData.branches, 10) || 1;
+                                const nextVal = Math.max(1, current - 1);
+                                const updated = { ...formData, branches: String(nextVal) };
+                                setFormData(updated);
+                                saveDraft(updated, 2);
+                              }}
+                            >
+                              &minus;
+                            </button>
+                            <input
+                              id="f-branches"
+                              type="number"
+                              inputMode="numeric"
+                              min="1"
+                              max="50"
+                              value={formData.branches}
+                              onChange={(e) => {
+                                const updated = { ...formData, branches: e.target.value };
+                                setFormData(updated);
+                                saveDraft(updated, 2);
+                              }}
+                            />
+                            <button
+                              type="button"
+                              aria-label="More branches"
+                              onClick={() => {
+                                const current = parseInt(formData.branches, 10) || 1;
+                                const nextVal = Math.min(50, current + 1);
+                                const updated = { ...formData, branches: String(nextVal) };
+                                setFormData(updated);
+                                saveDraft(updated, 2);
+                              }}
+                            >
+                              +
+                            </button>
                           </div>
+                          <div className="ob-er">{errors.branches}</div>
+                        </div>
+                      </div>
+
+                      <div className="ob-g2">
+                        <div className="ob-fi">
+                          <label htmlFor="f-service-time">Main Sunday service time</label>
+                          <select
+                            id="f-service-time"
+                            value={formData.serviceTime}
+                            onChange={(e) => {
+                              const updated = { ...formData, serviceTime: e.target.value };
+                              setFormData(updated);
+                              saveDraft(updated, 2);
+                            }}
+                          >
+                            {SERVICE_TIMES.map((time) => (
+                              <option key={time} value={time}>
+                                {time}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="ob-fi">
+                          <label htmlFor="f-currency">Ledger currency</label>
+                          <select
+                            id="f-currency"
+                            value={formData.currency}
+                            onChange={(e) => {
+                              const updated = { ...formData, currency: e.target.value };
+                              setFormData(updated);
+                              saveDraft(updated, 2);
+                            }}
+                          >
+                            {CURRENCIES.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Member Spreadsheet Import */}
+                    <div className="ob-sec">
+                      <div className="ob-sec-hd">
+                        <span className="ob-sec-title">2. Import Existing Members</span>
+                        <button
+                          type="button"
+                          className="ob-template-btn"
+                          onClick={downloadSampleCsv}
+                        >
+                          Download CSV Template
+                        </button>
+                      </div>
+
+                      <div className="ob-fi">
+                        <div className="ob-lab" id="imp-l">
+                          Do you have a member list or spreadsheet to upload now?
+                        </div>
+                        <div className="ob-rad" role="radiogroup" aria-labelledby="imp-l">
                           <label
-                            className="ob-drop"
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              e.currentTarget.classList.add("ov");
-                            }}
-                            onDragLeave={(e) => {
-                              e.preventDefault();
-                              e.currentTarget.classList.remove("ov");
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              e.currentTarget.classList.remove("ov");
-                              if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                                void handleSpreadsheetFile(e.dataTransfer.files[0]);
-                              }
+                            className={formData.imp === "yes" ? "on" : ""}
+                            onClick={() => {
+                              const updated = { ...formData, imp: "yes" as const };
+                              setFormData(updated);
+                              saveDraft(updated, 2);
                             }}
                           >
                             <input
-                              id="f-spreadsheet"
-                              type="file"
-                              accept=".xlsx,.xls,.csv,.tsv,.txt"
-                              onChange={(e) => {
-                                if (e.target.files && e.target.files[0]) {
-                                  void handleSpreadsheetFile(e.target.files[0]);
+                              type="radio"
+                              name="imp"
+                              value="yes"
+                              checked={formData.imp === "yes"}
+                              readOnly
+                            />
+                            <span className="ob-dot" />
+                            <span>
+                              <b>Yes, upload spreadsheet</b>
+                              <small>Import Excel (.xlsx) or CSV</small>
+                            </span>
+                          </label>
+                          <label
+                            className={formData.imp === "no" ? "on" : ""}
+                            onClick={() => {
+                              const updated = { ...formData, imp: "no" as const };
+                              setFormData(updated);
+                              saveDraft(updated, 2);
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name="imp"
+                              value="no"
+                              checked={formData.imp === "no"}
+                              readOnly
+                            />
+                            <span className="ob-dot" />
+                            <span>
+                              <b>No, start at zero</b>
+                              <small>Add members later in dashboard</small>
+                            </span>
+                          </label>
+                        </div>
+
+                        {formData.imp === "yes" && (
+                          <div className={`ob-fi ${spreadsheetError ? "bad" : ""}`} style={{ marginTop: 14 }}>
+                            <div className="ob-lab">
+                              <span>Upload your member spreadsheet</span>
+                              <span className="ob-opt">XLSX, CSV, TSV, or TXT</span>
+                            </div>
+                            <label
+                              className="ob-drop"
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.currentTarget.classList.add("ov");
+                              }}
+                              onDragLeave={(e) => {
+                                e.preventDefault();
+                                e.currentTarget.classList.remove("ov");
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                e.currentTarget.classList.remove("ov");
+                                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                                  void handleSpreadsheetFile(e.dataTransfer.files[0]);
                                 }
                               }}
-                            />
-                            <span className="ob-thumb">
-                              <svg viewBox="0 0 24 24">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                <polyline points="14 2 14 8 20 8" />
-                                <line x1="8" y1="13" x2="16" y2="13" />
-                                <line x1="8" y1="17" x2="16" y2="17" />
-                              </svg>
-                            </span>
-                            <p>
-                              <b>
-                                {parsingSpreadsheet
-                                  ? "Reading spreadsheet..."
-                                  : formData.spreadsheetName || "Choose or drop your spreadsheet"}
-                              </b>
-                              <small>
-                                {formData.importedMembers?.length
-                                  ? `${formData.importedMembers.length} members ready to import (${formData.importedMembers
-                                      .slice(0, 3)
-                                      .map((m) => m.n)
-                                      .join(", ")}${formData.importedMembers.length > 3 ? "…" : ""})`
-                                  : "Columns like Name, Email, Phone, and Department are detected automatically."}
-                              </small>
-                            </p>
-                            {formData.spreadsheetName && (
-                              <button
-                                type="button"
-                                className="ob-lk"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  const updated: OnboardingData = {
-                                    ...formData,
-                                    spreadsheetName: "",
-                                    importedMembers: [],
-                                  };
-                                  setFormData(updated);
-                                  setSpreadsheetError("");
-                                  saveDraft(updated, step);
+                            >
+                              <input
+                                id="f-spreadsheet"
+                                type="file"
+                                accept=".xlsx,.xls,.csv,.tsv,.txt"
+                                onChange={(e) => {
+                                  if (e.target.files && e.target.files[0]) {
+                                    void handleSpreadsheetFile(e.target.files[0]);
+                                  }
                                 }}
-                              >
-                                Remove
-                              </button>
+                              />
+                              <span className="ob-thumb">
+                                <svg viewBox="0 0 24 24">
+                                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                  <polyline points="14 2 14 8 20 8" />
+                                  <line x1="8" y1="13" x2="16" y2="13" />
+                                  <line x1="8" y1="17" x2="16" y2="17" />
+                                </svg>
+                              </span>
+                              <p>
+                                <b>
+                                  {parsingSpreadsheet
+                                    ? "Reading spreadsheet..."
+                                    : formData.spreadsheetName || "Choose or drop your spreadsheet"}
+                                </b>
+                                <small>
+                                  {formData.importedMembers?.length
+                                    ? `${formData.importedMembers.length} members parsed and ready for your directory`
+                                    : "Columns like Name, Email, Phone, and Department are detected automatically."}
+                                </small>
+                              </p>
+                              {formData.spreadsheetName && (
+                                <button
+                                  type="button"
+                                  className="ob-lk"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    const updated: OnboardingData = {
+                                      ...formData,
+                                      spreadsheetName: "",
+                                      importedMembers: [],
+                                    };
+                                    setFormData(updated);
+                                    setSpreadsheetError("");
+                                    saveDraft(updated, step);
+                                  }}
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </label>
+
+                            {formData.importedMembers && formData.importedMembers.length > 0 && (
+                              <div className="ob-preview-box">
+                                <div className="ob-preview-head">
+                                  <span>Preview ({formData.importedMembers.length} total)</span>
+                                  <span>Will import on finish</span>
+                                </div>
+                                <div className="ob-preview-chips">
+                                  {formData.importedMembers.slice(0, 6).map((m, idx) => (
+                                    <span key={idx} className="ob-preview-chip">
+                                      {m.n} · {m.d}
+                                    </span>
+                                  ))}
+                                  {formData.importedMembers.length > 6 && (
+                                    <span className="ob-preview-chip">
+                                      +{formData.importedMembers.length - 6} more
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             )}
-                          </label>
-                          <div className="ob-er">{spreadsheetError}</div>
-                        </div>
-                      )}
+
+                            <div className="ob-er">{spreadsheetError}</div>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {/* Step 2 Action Bar */}
@@ -963,9 +1197,9 @@ export default function OnboardingPage() {
                   /* ================= STEP 3: REVIEW & FINISH ================= */
                   <div>
                     <div className="ob-eyebrow">Step 3 of 3</div>
-                    <h1>Review and finish</h1>
+                    <h1>Review and launch workspace</h1>
                     <p className="ob-sub">
-                      Check your details. You can go back to edit anything.
+                      Confirm your church details below. Your dashboard starts with a single General Admin workspace until you invite staff.
                     </p>
 
                     {offlineError && (
@@ -981,17 +1215,17 @@ export default function OnboardingPage() {
                       </div>
                     )}
 
-                    {/* Review Card: Account */}
+                    {/* Review Card: Account & Leadership */}
                     <div className="ob-rv">
                       <h4>
-                        Account
-                        <span className="ob-lockn">
-                          <svg viewBox="0 0 24 24">
-                            <rect x="4" y="11" width="16" height="10" rx="2" />
-                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                          </svg>
-                          From your account
-                        </span>
+                        Church &amp; Leadership
+                        <button
+                          type="button"
+                          className="ob-lk"
+                          onClick={() => handleBack(1)}
+                        >
+                          Edit
+                        </button>
                       </h4>
                       <dl>
                         <div className="ob-r">
@@ -999,20 +1233,24 @@ export default function OnboardingPage() {
                           <dd>{account.church}</dd>
                         </div>
                         <div className="ob-r">
-                          <dt>Owner</dt>
-                          <dd>{account.name}</dd>
+                          <dt>Workspace owner</dt>
+                          <dd>{ownerDisplayName}</dd>
                         </div>
                         <div className="ob-r">
-                          <dt>Email</dt>
-                          <dd>{account.email}</dd>
+                          <dt>Account email</dt>
+                          <dd>{account.email || <span className="ob-na">Signed in</span>}</dd>
+                        </div>
+                        <div className="ob-r">
+                          <dt>Church phone</dt>
+                          <dd>{formData.phone || <span className="ob-na">Not provided</span>}</dd>
                         </div>
                       </dl>
                     </div>
 
-                    {/* Review Card: Church Info */}
+                    {/* Review Card: Location & Identity */}
                     <div className="ob-rv">
                       <h4>
-                        Church information
+                        Location &amp; Identity
                         <button
                           type="button"
                           className="ob-lk"
@@ -1027,17 +1265,17 @@ export default function OnboardingPage() {
                           <dd>{formData.addr || <span className="ob-na">Not provided</span>}</dd>
                         </div>
                         <div className="ob-r">
-                          <dt>City</dt>
-                          <dd>{formData.city || <span className="ob-na">Not provided</span>}</dd>
-                        </div>
-                        <div className="ob-r">
-                          <dt>Phone</dt>
-                          <dd>{formData.phone || <span className="ob-na">Not provided</span>}</dd>
+                          <dt>City / Region</dt>
+                          <dd>
+                            {formData.city
+                              ? `${formData.city}${formData.stateRegion ? `, ${formData.stateRegion}` : ""}`
+                              : <span className="ob-na">Not provided</span>}
+                          </dd>
                         </div>
                         <div className="ob-r">
                           <dt>Denomination</dt>
                           <dd>
-                            {denominationDisplay || <span className="ob-na">Not provided</span>}
+                            {denominationDisplay || <span className="ob-na">Not specified</span>}
                           </dd>
                         </div>
                         <div className="ob-r">
@@ -1049,17 +1287,17 @@ export default function OnboardingPage() {
                                 <span>{formData.logoName || "Uploaded"}</span>
                               </>
                             ) : (
-                              <span className="ob-na">Not provided</span>
+                              <span className="ob-na">Default REDDOX crest</span>
                             )}
                           </dd>
                         </div>
                       </dl>
                     </div>
 
-                    {/* Review Card: Setup */}
+                    {/* Review Card: Setup & Import */}
                     <div className="ob-rv">
                       <h4>
-                        Setup
+                        Schedule &amp; Import
                         <button
                           type="button"
                           className="ob-lk"
@@ -1070,12 +1308,20 @@ export default function OnboardingPage() {
                       </h4>
                       <dl>
                         <div className="ob-r">
-                          <dt>Members</dt>
+                          <dt>Sunday service time</dt>
+                          <dd>{formData.serviceTime}</dd>
+                        </div>
+                        <div className="ob-r">
+                          <dt>Currency</dt>
+                          <dd>{formData.currency}</dd>
+                        </div>
+                        <div className="ob-r">
+                          <dt>Congregation size</dt>
                           <dd>
                             {formData.members ? (
                               `${formData.members} (approx.)`
                             ) : (
-                              <span className="ob-na">Not provided</span>
+                              <span className="ob-na">Not specified</span>
                             )}
                           </dd>
                         </div>
@@ -1084,13 +1330,13 @@ export default function OnboardingPage() {
                           <dd>{formData.branches || "1"}</dd>
                         </div>
                         <div className="ob-r">
-                          <dt>Import existing records</dt>
+                          <dt>Member import</dt>
                           <dd>
                             {formData.imp === "yes"
                               ? formData.importedMembers?.length
-                                ? `Yes · ${formData.importedMembers.length} members (${formData.spreadsheetName})`
-                                : "Yes (you can also upload in Members)"
-                              : "No"}
+                                ? `${formData.importedMembers.length} members (${formData.spreadsheetName})`
+                                : "Yes (upload in Members tab)"
+                              : "Starting fresh (0 members)"}
                           </dd>
                         </div>
                       </dl>
@@ -1113,7 +1359,7 @@ export default function OnboardingPage() {
                           onClick={handleFinish}
                         >
                           <span className="ob-spin" />
-                          <span className="ob-lbl">Complete Setup</span>
+                          <span className="ob-lbl">Launch Church Workspace</span>
                           <svg viewBox="0 0 24 24">
                             <path d="M5 12h14M13 6l6 6-6 6" />
                           </svg>
@@ -1127,7 +1373,7 @@ export default function OnboardingPage() {
           )}
         </section>
 
-        <p className="ob-foot">You can change everything here later in Settings.</p>
+        <p className="ob-foot">You can update every setting later inside Settings.</p>
       </main>
     </div>
   );

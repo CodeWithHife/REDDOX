@@ -37,6 +37,7 @@ export default function AuthPage() {
 
   // Sign Up State
   const [churchName, setChurchName] = useState("");
+  const [pastorFullName, setPastorFullName] = useState("");
   const [signupEmail, setSignupEmail] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -45,6 +46,7 @@ export default function AuthPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [signupErrors, setSignupErrors] = useState<{
     church?: string;
+    fullName?: string;
     email?: string;
     password?: string;
     confirm?: string;
@@ -248,6 +250,7 @@ export default function AuthPage() {
     e.preventDefault();
     const errors: {
       church?: string;
+      fullName?: string;
       email?: string;
       password?: string;
       confirm?: string;
@@ -256,6 +259,9 @@ export default function AuthPage() {
 
     if (churchName.trim().length < 2) {
       errors.church = "Please enter your church name (min 2 characters).";
+    }
+    if (pastorFullName.trim().length < 2) {
+      errors.fullName = "Please enter your full name (e.g. Pastor Tosin Adewale).";
     }
     if (!EMAIL_REGEX.test(signupEmail.trim())) {
       errors.email = "Please enter a valid email address.";
@@ -285,7 +291,7 @@ export default function AuthPage() {
       const supabase = createClient();
       const trimmedChurch = churchName.trim();
       const trimmedEmail = signupEmail.trim();
-      const pastorName = "Pastor " + (trimmedChurch.split(" ")[0] || "Admin");
+      const pastorName = pastorFullName.trim() || "Pastor " + (trimmedChurch.split(" ")[0] || "Admin");
 
       const { data, error } = await supabase.auth.signUp({
         email: trimmedEmail,
@@ -465,7 +471,7 @@ export default function AuthPage() {
                       <path d="m5 12 4 4 10-10" />
                     </svg>
                   </span>
-                  <span>Instant Sunday attendance & first-timer registers</span>
+                  <span>Live QR entrance check-in &amp; first-timer harvest tracking</span>
                 </li>
                 <li className="fs-hero-item">
                   <span className="fs-hero-icon">
@@ -473,7 +479,7 @@ export default function AuthPage() {
                       <path d="m5 12 4 4 10-10" />
                     </svg>
                   </span>
-                  <span>Automated tithes, offerings & transparent giving records</span>
+                  <span>Tithes, offerings &amp; bank transfer slip verification</span>
                 </li>
                 <li className="fs-hero-item">
                   <span className="fs-hero-icon">
@@ -481,7 +487,7 @@ export default function AuthPage() {
                       <path d="m5 12 4 4 10-10" />
                     </svg>
                   </span>
-                  <span>Direct ministry duty rosters & WhatsApp announcements</span>
+                  <span>Church Memory archive for minutes, decisions &amp; handovers</span>
                 </li>
               </ul>
             </div>
@@ -626,8 +632,9 @@ export default function AuthPage() {
           )}
         </nav>
 
-        {/* Centered Edge-to-Edge Form Container */}
+        {/* Centered Card Form Container */}
         <div className="fs-form-container">
+          <div className="fs-form-card">
           {doneState ? (
             /* ================= SUCCESS STATE (No portal redirect) ================= */
             <div className="fs-done-box">
@@ -656,6 +663,7 @@ export default function AuthPage() {
           ) : mode === "signin" ? (
             /* ================= SIGN IN VIEW ================= */
             <div className="fs-fade-in" key="view-signin">
+              <div className="fs-eyebrow">Church Workspace Access</div>
               <h2 className="fs-form-title">Welcome back</h2>
               <p className="fs-form-subtitle">
                 Sign in to manage your church operations on REDDOX.
@@ -777,37 +785,64 @@ export default function AuthPage() {
           ) : mode === "signup" ? (
             /* ================= SIGN UP VIEW ================= */
             <div className="fs-fade-in" key="view-signup">
-              <h2 className="fs-form-title">Create your account</h2>
+              <div className="fs-eyebrow">Free Church Setup · No Card Required</div>
+              <h2 className="fs-form-title">Create your church account</h2>
               <p className="fs-form-subtitle">
-                Register your church to get started with unified operations.
+                Set up your single General Admin workspace in under two minutes.
               </p>
 
               {toastMsg && <div className="fs-toast">{toastMsg}</div>}
 
               <form onSubmit={handleSignupSubmit} noValidate>
-                {/* Church Name */}
-                <div className={`fs-field ${signupErrors.church ? "has-error" : ""}`}>
-                  <label htmlFor="fs-c2">Church Name</label>
-                  <div className="fs-input-box">
-                    <input
-                      id="fs-c2"
-                      type="text"
-                      autoComplete="organization"
-                      placeholder="e.g. Grace Chapel Abeokuta"
-                      value={churchName}
-                      onChange={(e) => {
-                        setChurchName(e.target.value);
-                        if (signupErrors.church)
-                          setSignupErrors({ ...signupErrors, church: undefined });
-                      }}
-                    />
-                    <svg className="fs-input-icon" viewBox="0 0 24 24">
-                      <path d="M12 2v5M9.5 4.5h5" />
-                      <path d="M5 22V12l7-5 7 5v10z" />
-                      <path d="M10 22v-5a2 2 0 0 1 4 0v5" />
-                    </svg>
+                <div className="fs-field-row">
+                  {/* Church Name */}
+                  <div className={`fs-field ${signupErrors.church ? "has-error" : ""}`}>
+                    <label htmlFor="fs-c2">Church Name</label>
+                    <div className="fs-input-box">
+                      <input
+                        id="fs-c2"
+                        type="text"
+                        autoComplete="organization"
+                        placeholder="e.g. Grace Chapel"
+                        value={churchName}
+                        onChange={(e) => {
+                          setChurchName(e.target.value);
+                          if (signupErrors.church)
+                            setSignupErrors({ ...signupErrors, church: undefined });
+                        }}
+                      />
+                      <svg className="fs-input-icon" viewBox="0 0 24 24">
+                        <path d="M12 2v5M9.5 4.5h5" />
+                        <path d="M5 22V12l7-5 7 5v10z" />
+                        <path d="M10 22v-5a2 2 0 0 1 4 0v5" />
+                      </svg>
+                    </div>
+                    <div className="fs-error-msg">{signupErrors.church}</div>
                   </div>
-                  <div className="fs-error-msg">{signupErrors.church}</div>
+
+                  {/* Pastor / Admin Name */}
+                  <div className={`fs-field ${signupErrors.fullName ? "has-error" : ""}`}>
+                    <label htmlFor="fs-n2">Your Full Name</label>
+                    <div className="fs-input-box">
+                      <input
+                        id="fs-n2"
+                        type="text"
+                        autoComplete="name"
+                        placeholder="e.g. Pastor Tosin Adewale"
+                        value={pastorFullName}
+                        onChange={(e) => {
+                          setPastorFullName(e.target.value);
+                          if (signupErrors.fullName)
+                            setSignupErrors({ ...signupErrors, fullName: undefined });
+                        }}
+                      />
+                      <svg className="fs-input-icon" viewBox="0 0 24 24">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                    </div>
+                    <div className="fs-error-msg">{signupErrors.fullName}</div>
+                  </div>
                 </div>
 
                 {/* Email Address */}
@@ -1080,6 +1115,15 @@ export default function AuthPage() {
               )}
             </div>
           )}
+
+          <div className="fs-trust-foot">
+            <svg viewBox="0 0 24 24">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+            <span>Protected by Supabase Auth &amp; workspace-level data isolation</span>
+          </div>
+          </div>
         </div>
       </main>
     </div>

@@ -21,6 +21,7 @@ export async function GET() {
     ph: profile.phone || "",
     r: profile.role || "usher",
     s: profile.onboarding_completed ? "Active" : "Invited",
+    isSelf: profile.id === context.user.id,
     allowedViews: [],
   }));
 

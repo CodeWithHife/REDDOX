@@ -7,7 +7,8 @@ export async function GET() {
     return NextResponse.json({ success: false, error: context.error }, { status: context.error === "Unauthorized" ? 401 : 400 });
   }
 
-  const [members, visitors, events, attendance, finances] = await Promise.all([
+  const [church, members, visitors, events, attendance, finances] = await Promise.all([
+    context.supabase.from("churches").select("id,name,city,phone,address,currency").eq("id", context.churchId).maybeSingle(),
     context.supabase.from("members").select("id,full_name,created_at,status").eq("church_id", context.churchId),
     context.supabase.from("visitors").select("id,full_name,follow_up_status,created_at").eq("church_id", context.churchId),
     context.supabase.from("events").select("id,title,event_date").eq("church_id", context.churchId).order("event_date", { ascending: false }).limit(12),
@@ -62,6 +63,7 @@ export async function GET() {
 
   return NextResponse.json({
     success: true,
+    church: church.data || null,
     summary: {
       activeMembers: memberRows.filter((member: any) => member.status !== "inactive").length,
       pendingVisitors: visitorRows.filter((visitor: any) => visitor.follow_up_status === "pending").length,

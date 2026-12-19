@@ -639,21 +639,23 @@ export default function ReddoxPortalDashboard() {
               d: record.transaction_date,
               m: record.member_id,
               c: record.category,
+              t: record.category || "Offering",
               a: Number(record.amount || 0),
               method: record.payment_method,
               ref: record.notes || record.id,
-              w: record.transaction_date,
-              month: record.transaction_date ? new Date(`${record.transaction_date}T12:00:00`).toLocaleString("en-NG", { month: "short", year: "numeric" }) : "",
+              w: record.transaction_date || "Today",
+              month: record.transaction_date ? new Date(`${record.transaction_date}T12:00:00`).toLocaleString("en-US", { month: "short", year: "numeric" }) : "",
             })));
             setExpenses((financeJson.records || []).filter((record: any) => record.transaction_type === "expense").map((record: any) => ({
               id: record.id,
               d: record.transaction_date,
               c: record.category,
+              t: record.notes || record.category || "Expense",
               a: Number(record.amount || 0),
               method: record.payment_method,
               n: record.notes || "",
-              w: record.transaction_date,
-              month: record.transaction_date ? new Date(`${record.transaction_date}T12:00:00`).toLocaleString("en-NG", { month: "short", year: "numeric" }) : "",
+              w: record.transaction_date || "Today",
+              month: record.transaction_date ? new Date(`${record.transaction_date}T12:00:00`).toLocaleString("en-US", { month: "short", year: "numeric" }) : "",
             })));
           }
 
@@ -682,6 +684,9 @@ export default function ReddoxPortalDashboard() {
           }
 
           if (dashboardResult.ok) {
+            if (dashboardJson.church?.name) {
+              setChurches((prev) => [{ n: dashboardJson.church.name, r: prev[0]?.r || "General Admin" }]);
+            }
             setDashboardSummary(dashboardJson.summary || null);
             setActivity((dashboardJson.activity || []).map((item: any, index: number) => ({
               id: index,
@@ -1298,6 +1303,7 @@ export default function ReddoxPortalDashboard() {
             for (const rec of remote) {
               const idx = next.findIndex(
                 (s) =>
+                  (rec.id && s.id === rec.id) ||
                   (rec.inviteId && s.inviteId === rec.inviteId) ||
                   (rec.e && s.e?.toLowerCase() === rec.e.toLowerCase()) ||
                   (s.n?.toLowerCase() === rec.n?.toLowerCase() && s.r === rec.r)
@@ -1369,9 +1375,10 @@ export default function ReddoxPortalDashboard() {
 
   const unreadNotifs = notifications.filter((n) => n.u).length;
 
-  const getMemberName = (id: number) => {
-    const found = members.find((m) => m.id === id);
-    return found ? found.n : "Guest";
+  const getMemberName = (id: string | number | null | undefined) => {
+    if (!id) return "General / Unlisted";
+    const found = members.find((m) => String(m.id) === String(id));
+    return found ? found.n : "Member";
   };
 
   // Sign out handler
@@ -1636,12 +1643,13 @@ export default function ReddoxPortalDashboard() {
                       {!scopedSession && idx === churchIndex && <span className="portal-dd-check">✓</span>}
                     </button>
                   ))}
-                  {isAdminAccess && staff.filter((s) => s.s === "Active").length > 0 && (
+                  {isAdminAccess &&
+                    staff.filter((s) => s.s === "Active" && !s.isSelf && s.id !== user?.id && !isAdminRoleName(s.r)).length > 0 && (
                     <>
                       <div className="portal-dd-sep" />
                       <h4>Created Staff Workspaces</h4>
                       {staff
-                        .filter((s) => s.s === "Active")
+                        .filter((s) => s.s === "Active" && !s.isSelf && s.id !== user?.id && !isAdminRoleName(s.r))
                         .map((member, mIdx) => (
                           <button
                             key={member.inviteId || mIdx}
@@ -2514,8 +2522,23 @@ export default function ReddoxPortalDashboard() {
               showToast(result.error || "Could not record giving.");
               return;
             }
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const currentMonth = new Date().toLocaleString("en-US", { month: "short", year: "numeric" });
             setGiving([
-              { id: result.record?.id || Date.now(), ...gift, w: gift.w || "Today", month: gift.month || new Date().toLocaleString("en-NG", { month: "short", year: "numeric" }) },
+              {
+                id: result.record?.id || Date.now(),
+                d: result.record?.transaction_date || todayIso,
+                m: gift.m,
+                t: gift.t,
+                c: gift.t,
+                a: Number(gift.a || 0),
+                method: gift.method || "Transfer",
+                ref: gift.ref || result.record?.id,
+                w: result.record?.transaction_date || todayIso,
+                month: currentMonth,
+                receiptImage: gift.receiptImage,
+                receiptName: gift.receiptName,
+              },
               ...giving,
             ]);
             const mName = getMemberName(gift.m);
@@ -2554,7 +2577,23 @@ export default function ReddoxPortalDashboard() {
               showToast(result.error || "Could not record expense.");
               return;
             }
-            setExpenses([{ id: result.record.id, ...exp, w: exp.w || "Today", month: exp.month || "Nov 2026" }, ...expenses]);
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const currentMonth = new Date().toLocaleString("en-US", { month: "short", year: "numeric" });
+            setExpenses([
+              {
+                id: result.record?.id || Date.now(),
+                d: result.record?.transaction_date || todayIso,
+                t: exp.t || exp.n || exp.c,
+                c: exp.c,
+                n: exp.n || exp.t || "",
+                a: Number(exp.a || 0),
+                w: result.record?.transaction_date || todayIso,
+                month: currentMonth,
+                receiptImage: exp.receiptImage,
+                receiptName: exp.receiptName,
+              },
+              ...expenses,
+            ]);
             showToast("Expense recorded successfully.");
             setActiveModal(null);
           }}
@@ -2565,17 +2604,16 @@ export default function ReddoxPortalDashboard() {
         <CreateEventModal
           onClose={() => setActiveModal(null)}
           onSave={async (ev: any) => {
-            const date = ev.fullDate ? undefined : ev.date;
+            const isoDate = ev.isoDate || ev.event_date || new Date().toISOString().slice(0, 10);
             const response = await fetch("/api/events", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 t: ev.t,
                 category: ev.category,
-                date,
-                event_date: ev.event_date || ev.date,
-                venue: ev.venue,
-                theme: ev.theme,
+                event_date: isoDate,
+                location: ev.venue,
+                description: ev.theme,
               }),
             });
             const result = await response.json();
@@ -2591,7 +2629,7 @@ export default function ReddoxPortalDashboard() {
               fullDate: result.record.event_date,
               mo: result.record.event_date ? new Date(`${result.record.event_date}T12:00:00`).toLocaleString("en", { month: "short" }) : "",
               d: result.record.event_date ? new Date(`${result.record.event_date}T12:00:00`).getDate() : "",
-              tm: "Service",
+              tm: ev.tm || "Service",
               venue: result.record.location,
               theme: result.record.description,
               r: 0,
@@ -2610,8 +2648,21 @@ export default function ReddoxPortalDashboard() {
       {activeModal === "newSession" && (
         <NewSessionModal
           onClose={() => setActiveModal(null)}
-          onSave={(sess: any) => {
-            const id = Date.now();
+          onSave={async (sess: any) => {
+            const isoDate = sess.isoDate || new Date().toISOString().slice(0, 10);
+            const response = await fetch("/api/events", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                title: sess.n,
+                event_type: sess.category || "Sunday Celebration Service",
+                event_date: isoDate,
+                location: "Main Sanctuary",
+                description: sess.notes || null,
+              }),
+            });
+            const result = await response.json();
+            const id = response.ok && result.record?.id ? result.record.id : Date.now();
             setSessions([
               {
                 id,
@@ -2824,7 +2875,7 @@ function DashboardView({
     : lastSessionTotal > 0
       ? 100
       : 0;
-  const totalGiving = dashboardSummary?.income ?? giving.reduce((acc: number, g: any) => acc + g.a, 0);
+  const totalGiving = giving.reduce((acc: number, g: any) => acc + Number(g.a || 0), 0);
   const pendingVisitors = visitors.filter(
     (v: any) => v.s === "New" || v.s === "Follow-up due"
   ).length;
@@ -5518,21 +5569,38 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       );
   }
 
-      const [selectedMonth, setSelectedMonth] = useState("Nov 2026");
+      const currentMonthLabel = new Date().toLocaleString("en-US", { month: "short", year: "numeric" });
+      const [selectedMonth, setSelectedMonth] = useState(currentMonthLabel);
       const [viewingReceipt, setViewingReceipt] = useState<any | null>(null);
 
       // Month resolution helper
       function getItemMonth(item: any): string {
-    if (item.month) return item.month;
-      const w = String(item.w || "");
-      if (w.includes("Nov") || w === "Today" || w === "Just now") return "Nov 2026";
-      if (w.includes("Oct")) return "Oct 2026";
-      if (w.includes("Sep")) return "Sep 2026";
-      if (w.includes("Aug")) return "Aug 2026";
-      return "Nov 2026";
-  }
+        if (item.month) return item.month;
+        const dStr = String(item.d || "");
+        if (/^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+          const parsed = new Date(`${dStr.slice(0, 10)}T12:00:00`);
+          if (!Number.isNaN(parsed.getTime())) {
+            return parsed.toLocaleString("en-US", { month: "short", year: "numeric" });
+          }
+        }
+        const w = String(item.w || "");
+        if (/^\d{4}-\d{2}-\d{2}/.test(w)) {
+          const parsed = new Date(`${w.slice(0, 10)}T12:00:00`);
+          if (!Number.isNaN(parsed.getTime())) {
+            return parsed.toLocaleString("en-US", { month: "short", year: "numeric" });
+          }
+        }
+        return currentMonthLabel;
+      }
 
-      const monthsList = ["Nov 2026", "Oct 2026", "Sep 2026", "All Time"];
+      const discoveredMonths = Array.from(
+        new Set<string>([
+          currentMonthLabel,
+          ...giving.map((g: any) => getItemMonth(g)),
+          ...expenses.map((x: any) => getItemMonth(x)),
+        ].filter(Boolean))
+      );
+      const monthsList = [...discoveredMonths, "All Time"];
 
       // Filtered dataset
       const filteredGiving = selectedMonth === "All Time"
@@ -5543,16 +5611,16 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       ? expenses
     : expenses.filter((x: any) => getItemMonth(x) === selectedMonth);
 
-  const monthGiving = filteredGiving.reduce((acc: number, g: any) => acc + g.a, 0);
-  const monthExp = filteredExpenses.reduce((acc: number, x: any) => acc + x.a, 0);
+  const monthGiving = filteredGiving.reduce((acc: number, g: any) => acc + Number(g.a || 0), 0);
+  const monthExp = filteredExpenses.reduce((acc: number, x: any) => acc + Number(x.a || 0), 0);
       const monthNet = monthGiving - monthExp;
 
   // Monthly Statements Breakdown
-  const monthlyStatements = ["Nov 2026", "Oct 2026", "Sep 2026"].map((m) => {
+  const monthlyStatements = discoveredMonths.map((m) => {
     const gList = giving.filter((g: any) => getItemMonth(g) === m);
     const xList = expenses.filter((x: any) => getItemMonth(x) === m);
-    const gSum = gList.reduce((acc: number, g: any) => acc + g.a, 0);
-    const xSum = xList.reduce((acc: number, x: any) => acc + x.a, 0);
+    const gSum = gList.reduce((acc: number, g: any) => acc + Number(g.a || 0), 0);
+    const xSum = xList.reduce((acc: number, x: any) => acc + Number(x.a || 0), 0);
       const net = gSum - xSum;
       return {
         month: m,
@@ -5590,7 +5658,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       {/* Month Filter Selector */}
       <div className="portal-fin-mo" role="tablist" aria-label="Month">
         {monthsList.map((m) => {
-          const isCurrent = m === "Nov 2026";
+          const isCurrent = m === currentMonthLabel;
           const isSelected = selectedMonth === m;
           return (
             <button
@@ -5660,20 +5728,20 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                 <div>
                   <div className="portal-fin-nm">{getMemberName(g.m)}</div>
                   <div className="portal-fin-meta">
-                    <span className="portal-fin-pill">{g.t}</span>
-                    <span>{g.w}</span>
+                    <span className="portal-fin-pill">{g.t || g.c || "Offering"}</span>
+                    <span>{g.w || g.d || "Today"}</span>
                     <button
                       type="button"
                       className="portal-fin-rc"
                       onClick={() =>
                         setViewingReceipt({
-                          title: `${g.t} Payment Slip`,
+                          title: `${g.t || g.c || "Giving"} Payment Slip`,
                           image: g.receiptImage,
                           fileName: g.receiptName,
-                          category: g.t,
+                          category: g.t || g.c || "Offering",
                           party: getMemberName(g.m),
                           amount: g.a,
-                          date: g.w,
+                          date: g.w || g.d || "Today",
                           ref: g.ref || `GIV-${g.id}`,
                         })
                       }
@@ -5705,16 +5773,16 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
             filteredExpenses.map((x: any, idx: number) => (
               <div key={idx} className="portal-fin-row">
                 <div>
-                  <div className="portal-fin-nm">{x.t}</div>
+                  <div className="portal-fin-nm">{x.t || x.n || x.c || "Expense"}</div>
                   <div className="portal-fin-meta">
                     <span className="portal-fin-pill exp">{x.c}</span>
-                    <span>{x.w}</span>
+                    <span>{x.w || x.d || "Today"}</span>
                     <button
                       type="button"
                       className="portal-fin-rc"
                       onClick={() =>
                         setViewingReceipt({
-                          title: `${x.t} Receipt`,
+                          title: `${x.t || x.n || x.c || "Expense"} Receipt`,
                           image: x.receiptImage,
                           fileName: x.receiptName,
                           category: x.c,
@@ -5753,7 +5821,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               <div>
                 <div className="portal-fin-nm">
                   {stm.month}
-                  {stm.month === "Nov 2026" && (
+                  {stm.month === currentMonthLabel && (
                     <span className="portal-statement-badge surplus" style={{ marginLeft: 8, fontSize: 10 }}>
                       Current
                     </span>
@@ -5790,8 +5858,8 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
         <div className="portal-fin-breakdown-body">
           {GIVING_TYPES.map((t) => {
             const typeSum = filteredGiving
-              .filter((g: any) => g.t === t)
-              .reduce((acc: number, g: any) => acc + g.a, 0);
+              .filter((g: any) => (g.t || g.c) === t)
+              .reduce((acc: number, g: any) => acc + Number(g.a || 0), 0);
             const typePct = monthGiving ? Math.round((typeSum / monthGiving) * 100) : 0;
             return (
               <div key={t}>
@@ -9314,6 +9382,7 @@ function SettingsView({
                                 const d = dateStr ? new Date(dateStr + "T12:00:00") : new Date();
                                 onSave({
                                   id: Date.now(),
+                                  isoDate: dateStr || new Date().toISOString().slice(0, 10),
                                 t: title.trim(),
                                 category,
                                 d: ("0" + d.getDate()).slice(-2),
@@ -9482,6 +9551,7 @@ function SettingsView({
 
                                 onSave({
                                   category,
+                                  isoDate: dateStr || new Date().toISOString().slice(0, 10),
                                   n: name.trim(),
                                 d,
                                 time: timeStr,

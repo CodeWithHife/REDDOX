@@ -342,9 +342,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
   width: 100%;
-  max-width: 520px;
-  margin: 0 auto 28px;
+  max-width: 540px;
+  margin: 0 auto 20px;
   position: relative;
   z-index: 10;
 }
@@ -354,7 +355,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
+  width: auto;
 }
 
 /* Mobile brand logo (visible on mobile screens) */
@@ -452,14 +453,67 @@
   color: var(--tx);
 }
 
-/* Centered Form Wrapper - edge-to-edge flow */
+/* Centered Form Wrapper - refined card container */
 .fs-form-container {
   width: 100%;
-  max-width: 520px;
+  max-width: 540px;
   margin: auto auto;
   position: relative;
   z-index: 5;
-  padding: 6px 0 24px;
+  padding: 4px 0 20px;
+}
+
+.fs-form-card {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(230, 213, 188, 0.85);
+  border-radius: 22px;
+  padding: 32px 34px 28px;
+  box-shadow: 0 22px 54px rgba(43, 32, 21, 0.08), inset 0 1px 0 #ffffff;
+}
+
+.fs-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--bl);
+  background: var(--bl-light);
+  border: 1px solid rgba(109, 42, 60, 0.14);
+  padding: 4px 10px;
+  border-radius: 99px;
+  margin-bottom: 12px;
+}
+
+.fs-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.fs-trust-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(230, 213, 188, 0.55);
+  font-size: 12px;
+  color: var(--mu);
+}
+
+.fs-trust-foot svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--bl);
+  fill: none;
+  stroke-width: 2.2;
+  flex-shrink: 0;
 }
 
 /* Animated entrance wrapper */
@@ -898,6 +952,17 @@
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
+    width: 100% !important;
+  }
+
+  .fs-form-card {
+    padding: 24px 20px 22px !important;
+    border-radius: 18px !important;
+  }
+
+  .fs-field-row {
+    grid-template-columns: 1fr !important;
+    gap: 0 !important;
   }
 
   .fs-mobile-brand {

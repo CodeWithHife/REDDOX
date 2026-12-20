@@ -128,7 +128,9 @@ export async function GET(request: Request) {
   const denied = checkModuleAccess(context, "staff", { adminOnly: true });
   if (denied) return denied;
 
-  const { data: profilesData, error: profilesError } = await context.supabase
+  const db = getAdminSupabase() || context.supabase;
+
+  const { data: profilesData, error: profilesError } = await db
     .from("profiles")
     .select("*")
     .eq("church_id", context.churchId);
@@ -137,7 +139,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: profilesError.message }, { status: 500 });
   }
 
-  const { data: invitesData } = await context.supabase
+  const { data: invitesData } = await db
     .from("staff_invites")
     .select("*")
     .eq("church_id", context.churchId)
@@ -217,7 +219,8 @@ export async function POST(request: Request) {
       const inviteUrl = body.inviteUrl ? String(body.inviteUrl) : null;
       const churchName = body.churchName ? String(body.churchName).trim() : null;
 
-      const { data: invite, error } = await context.supabase
+      const db = getAdminSupabase() || context.supabase;
+      const { data: invite, error } = await db
         .from("staff_invites")
         .upsert(
           {
@@ -242,13 +245,17 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 });
       }
 
-      await context.supabase.from("notifications").insert({
-        church_id: context.churchId,
-        title: `Staff invite sent: ${fullName}`,
-        message: `${fullName} was invited as ${role}.`,
-        notification_type: "staff",
-        is_read: false,
-      });
+      try {
+        await db.from("notifications").insert({
+          church_id: context.churchId,
+          title: `Staff invite sent: ${fullName}`,
+          message: `${fullName} was invited as ${role}.`,
+          notification_type: "staff",
+          is_read: false,
+        });
+      } catch {
+        // non-blocking
+      }
 
       return NextResponse.json({
         success: true,
@@ -485,6 +492,8 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ success: false, error: "A valid staff id and role are required" }, { status: 400 });
     }
 
+    const db = getAdminSupabase() || context.supabase;
+
     if (id && UUID_RE.test(id)) {
       const updates: Record<string, unknown> = {
         role: canonicalRole,
@@ -492,7 +501,7 @@ export async function PATCH(request: Request) {
       };
       if (allowedViews) updates.allowed_views = allowedViews;
 
-      let result = await context.supabase
+      let result = await db
         .from("profiles")
         .update(updates)
         .eq("id", id)
@@ -501,7 +510,7 @@ export async function PATCH(request: Request) {
         .maybeSingle();
 
       if (result.error && /role_label|allowed_views/i.test(result.error.message)) {
-        result = await context.supabase
+        result = await db
           .from("profiles")
           .update({ role: canonicalRole })
           .eq("id", id)
@@ -515,13 +524,17 @@ export async function PATCH(request: Request) {
       }
 
       if (result.data) {
-        await context.supabase.from("notifications").insert({
-          church_id: context.churchId,
-          title: `Staff role updated: ${result.data.full_name || "Team Member"}`,
-          message: `The staff role was changed to ${displayRole}.`,
-          notification_type: "staff",
-          is_read: false,
-        });
+        try {
+          await db.from("notifications").insert({
+            church_id: context.churchId,
+            title: `Staff role updated: ${result.data.full_name || "Team Member"}`,
+            message: `The staff role was changed to ${displayRole}.`,
+            notification_type: "staff",
+            is_read: false,
+          });
+        } catch {
+          // non-blocking
+        }
 
         return NextResponse.json({
           success: true,
@@ -542,7 +555,7 @@ export async function PATCH(request: Request) {
     const inviteUpdates: Record<string, unknown> = { role: displayRole };
     if (allowedViews) inviteUpdates.allowed_views = allowedViews;
 
-    const { data: updatedInvite, error: inviteErr } = await context.supabase
+    const { data: updatedInvite, error: inviteErr } = await db
       .from("staff_invites")
       .update(inviteUpdates)
       .eq(inviteFilterField, inviteFilterVal)
@@ -590,8 +603,10 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: false, error: "You cannot revoke your own primary admin account" }, { status: 400 });
   }
 
+  const db = getAdminSupabase() || context.supabase;
+
   if (inviteId) {
-    await context.supabase
+    await db
       .from("staff_invites")
       .update({ status: "Revoked" })
       .eq("invite_code", inviteId)
@@ -599,9 +614,6 @@ export async function DELETE(request: Request) {
   }
 
   if (id && UUID_RE.test(id)) {
-    const adminSupabase = getAdminSupabase();
-    const db = adminSupabase || context.supabase;
-
     await db
       .from("profiles")
       .update({ church_id: null, onboarding_completed: false })

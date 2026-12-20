@@ -26,7 +26,7 @@ export default function AuthPage() {
   const searchParams = useSearchParams();
   const { refreshUser } = useAuth();
 
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "update-password">("signin");
   const [toastMsg, setToastMsg] = useState("");
 
   // Sign In State
@@ -58,6 +58,12 @@ export default function AuthPage() {
   const [forgotError, setForgotError] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
 
+  // Update Password (Recovery Completion) State
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [updatePasswordError, setUpdatePasswordError] = useState("");
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
+
   // Status & Completion State (no portal redirect)
   const [isLoading, setIsLoading] = useState(false);
   const [doneState, setDoneState] = useState<{
@@ -76,10 +82,13 @@ export default function AuthPage() {
     const hash = window.location.hash;
 
     if (qError === "verification-failed") {
-      setToastMsg("Email verification failed or the confirmation link has expired. Please sign up again or request a new link.");
+      setToastMsg("Verification or reset link expired/invalid. Please request a fresh link.");
     }
 
-    if (qMode === "signup" || hash === "#signup") {
+    if (qMode === "update-password" || hash.includes("type=recovery")) {
+      setMode("update-password");
+      document.title = "REDDOX – Set New Password";
+    } else if (qMode === "signup" || hash === "#signup") {
       setMode("signup");
       document.title = "REDDOX – Create Account";
     } else if (qMode === "forgot" || hash === "#forgot") {
@@ -89,6 +98,14 @@ export default function AuthPage() {
       setMode("signin");
       document.title = "REDDOX – Sign In";
     }
+
+    const supabase = createClient();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("update-password");
+        document.title = "REDDOX – Set New Password";
+      }
+    });
 
     const handleHash = () => {
       if (window.location.hash === "#signup") {
@@ -104,16 +121,21 @@ export default function AuthPage() {
     };
 
     window.addEventListener("hashchange", handleHash);
-    return () => window.removeEventListener("hashchange", handleHash);
+    return () => {
+      window.removeEventListener("hashchange", handleHash);
+      subscription.unsubscribe();
+    };
   }, [searchParams]);
 
-  const switchMode = (newMode: "signin" | "signup" | "forgot") => {
+  const switchMode = (newMode: "signin" | "signup" | "forgot" | "update-password") => {
     setMode(newMode);
     setToastMsg("");
     setSigninErrors({});
     setSignupErrors({});
     setForgotError("");
     setForgotSent(false);
+    setUpdatePasswordError("");
+    setPasswordUpdated(false);
     setDoneState(null);
     setDoneEmail("");
     setResendMessage("");
@@ -122,6 +144,7 @@ export default function AuthPage() {
       signin: "REDDOX – Sign In",
       signup: "REDDOX – Create Account",
       forgot: "REDDOX – Reset Password",
+      "update-password": "REDDOX – Set New Password",
     };
     document.title = titleMap[newMode];
     window.history.replaceState(null, "", `#${newMode}`);
@@ -335,8 +358,8 @@ export default function AuthPage() {
 
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim(), {
-        redirectTo: `${window.location.origin}/auth/confirm`,
+      const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim().toLowerCase(), {
+        redirectTo: `${window.location.origin}/auth/confirm?flow=recovery`,
       });
       setIsLoading(false);
       if (error) {
@@ -347,6 +370,33 @@ export default function AuthPage() {
     } catch {
       setIsLoading(false);
       setForgotError("Network error while sending recovery link.");
+    }
+  };
+
+  const handleUpdatePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      setUpdatePasswordError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setUpdatePasswordError("Passwords do not match.");
+      return;
+    }
+    setUpdatePasswordError("");
+    setIsLoading(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      setIsLoading(false);
+      if (error) {
+        setUpdatePasswordError(error.message || "Could not update password. Your reset link may have expired.");
+        return;
+      }
+      setPasswordUpdated(true);
+    } catch {
+      setIsLoading(false);
+      setUpdatePasswordError("Network error while saving your new password.");
     }
   };
 
@@ -946,7 +996,14 @@ export default function AuthPage() {
                       }}
                     />
                     <span>
-                      I agree to the Terms of Service and Privacy Policy
+                      I agree to the{" "}
+                      <Link href="/terms" target="_blank" rel="noopener noreferrer" style={{ color: "#6d2a3c", textDecoration: "underline", fontWeight: 600 }}>
+                        Terms of Service
+                      </Link>{" "}
+                      and{" "}
+                      <Link href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: "#6d2a3c", textDecoration: "underline", fontWeight: 600 }}>
+                        Privacy Policy
+                      </Link>
                     </span>
                   </label>
                   <div className="fs-error-msg">{signupErrors.terms}</div>
@@ -981,6 +1038,84 @@ export default function AuthPage() {
             </div>
           ) : (
             /* ================= FORGOT / RESET PASSWORD VIEW ================= */
+            mode === "update-password" ? (
+            <div className="fs-fade-in" key="view-update-password">
+              <h2 className="fs-form-title">Create a new password</h2>
+              <p className="fs-form-subtitle">
+                Choose a strong password for your REDDOX account.
+              </p>
+
+              {passwordUpdated ? (
+                <div className="fs-done-box" style={{ padding: "20px 0" }}>
+                  <svg className="fs-done-svg" viewBox="0 0 72 72">
+                    <circle cx="36" cy="36" r="29" />
+                    <path d="M24 37l8 8 16-17" />
+                  </svg>
+                  <h3 style={{ fontSize: 22, margin: "0 0 8px" }}>Password Updated</h3>
+                  <p style={{ fontSize: 14.5 }}>
+                    Your password has been changed successfully. You can now open your church dashboard.
+                  </p>
+                  <div className="fs-done-actions" style={{ marginTop: 24 }}>
+                    <button
+                      type="button"
+                      onClick={() => router.push("/portal")}
+                      className="fs-btn"
+                    >
+                      Continue to Portal &rarr;
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleUpdatePasswordSubmit} noValidate>
+                  <div className={`fs-field ${updatePasswordError ? "has-error" : ""}`}>
+                    <label htmlFor="fs-np1">New Password (min. 8 characters)</label>
+                    <div className="fs-input-box">
+                      <input
+                        id="fs-np1"
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="Enter new password"
+                        value={newPassword}
+                        onChange={(e) => {
+                          setNewPassword(e.target.value);
+                          if (updatePasswordError) setUpdatePasswordError("");
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className={`fs-field ${updatePasswordError ? "has-error" : ""}`}>
+                    <label htmlFor="fs-np2">Confirm New Password</label>
+                    <div className="fs-input-box">
+                      <input
+                        id="fs-np2"
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="Re-enter new password"
+                        value={confirmNewPassword}
+                        onChange={(e) => {
+                          setConfirmNewPassword(e.target.value);
+                          if (updatePasswordError) setUpdatePasswordError("");
+                        }}
+                      />
+                    </div>
+                    <div className="fs-error-msg">{updatePasswordError}</div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className={`fs-btn ${isLoading ? "is-loading" : ""}`}
+                  >
+                    <span className="fs-spin" />
+                    <span className="fs-lbl">Save New Password</span>
+                    <svg className="fs-arr" viewBox="0 0 24 24">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </button>
+                </form>
+              )}
+            </div>
+            ) : (
             <div className="fs-fade-in" key="view-forgot">
               <h2 className="fs-form-title">Reset your password</h2>
               <p className="fs-form-subtitle">
@@ -1060,6 +1195,7 @@ export default function AuthPage() {
                 </form>
               )}
             </div>
+            )
           )}
 
           <div className="fs-trust-foot">

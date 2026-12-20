@@ -736,7 +736,10 @@ export default function ReddoxPortalDashboard() {
         if (!response.ok) throw new Error(result.error || "Could not load events.");
         if (cancelled) return;
 
-        const records = result.records || [];
+        const records = (result.records || []).map((ev: any) => ({
+          ...ev,
+          description: String(ev.description || "").replace(/\n?\[HEADCOUNT_JSON:[\s\S]*?\]$/, "").trim(),
+        }));
         setEvents(records.map((event: any) => {
           const date = event.event_date ? new Date(`${event.event_date}T12:00:00`) : null;
           return {
@@ -1775,6 +1778,7 @@ export default function ReddoxPortalDashboard() {
                 visitors={visitors}
                 activity={activity}
                 church={currentChurch}
+                userName={user?.name || ""}
                 onOpenModal={(m: any) => setActiveModal(m)}
                 onNavigate={changeView}
               />
@@ -1821,6 +1825,7 @@ export default function ReddoxPortalDashboard() {
                 sessions={sessions}
                 currentSessionId={currentSessionId}
                 churchName={currentChurch.n}
+                canReopenHeadcount={isAdminAccess || /pastor/i.test(effectiveRoleLabel)}
                 onSelectSession={setCurrentSessionId}
                 onToggleAttendance={async (memberId: any) => {
                   if (!currentSessionId) return;
@@ -2743,46 +2748,54 @@ export default function ReddoxPortalDashboard() {
           portalBaseUrl={portalBaseUrl || (typeof window !== "undefined" ? window.location.origin : "")}
           onClose={() => setActiveModal(null)}
           onSave={async (inv: any, sendViaWhatsApp: boolean) => {
-            const response = await fetch("/api/staff", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                action: "invite",
-                inviteId: inv.inviteId,
-                churchName: currentChurch.n,
-                name: inv.n,
-                email: inv.e,
-                phone: inv.ph,
-                role: inv.r,
-                allowedViews: inv.allowedViews,
-                inviteUrl: inv.inviteUrl,
-              }),
-            });
-            const result = await response.json();
-            if (!response.ok) {
-              showToast(result.error || "Could not save staff invite.");
-              return;
+            try {
+              const response = await fetch("/api/staff", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "invite",
+                  inviteId: inv.inviteId,
+                  churchName: currentChurch.n,
+                  name: inv.n,
+                  email: inv.e,
+                  phone: inv.ph,
+                  role: inv.r,
+                  allowedViews: inv.allowedViews,
+                  inviteUrl: inv.inviteUrl,
+                }),
+              });
+              const result = await response.json();
+              if (!response.ok || !result?.success) {
+                const errMsg = result?.error || "Could not save staff invite.";
+                showToast(errMsg);
+                return { ok: false, error: errMsg };
+              }
+              setStaff((prev) => [...prev, { ...(result.record || inv), s: "Invited" }]);
+              setNotifications((prev) => [
+                {
+                  id: Date.now(),
+                  t: `Staff invite created: ${inv.n} (${inv.r})`,
+                  w: "Just now",
+                  u: true,
+                },
+                ...prev,
+              ]);
+              if (inv.inviteUrl) {
+                navigator.clipboard?.writeText(inv.inviteUrl).catch(() => {});
+              }
+              if (sendViaWhatsApp && inv.whatsAppUrl) {
+                window.open(inv.whatsAppUrl, "_blank", "noopener,noreferrer");
+                showToast(`Opening WhatsApp to invite ${inv.n} as ${inv.r}.`);
+              } else {
+                showToast(`Invite saved & link copied for ${inv.n} (${inv.r}).`);
+              }
+              setActiveModal(null);
+              return { ok: true };
+            } catch (err) {
+              const errMsg = err instanceof Error ? err.message : "Network error while creating staff invite.";
+              showToast(errMsg);
+              return { ok: false, error: errMsg };
             }
-            setStaff((prev) => [...prev, { ...(result.record || inv), s: "Invited" }]);
-            setNotifications((prev) => [
-              {
-                id: Date.now(),
-                t: `Staff invite created: ${inv.n} (${inv.r})`,
-                w: "Just now",
-                u: true,
-              },
-              ...prev,
-            ]);
-            if (inv.inviteUrl) {
-              navigator.clipboard?.writeText(inv.inviteUrl);
-            }
-            if (sendViaWhatsApp && inv.whatsAppUrl) {
-              window.open(inv.whatsAppUrl, "_blank", "noopener,noreferrer");
-              showToast(`Opening WhatsApp to invite ${inv.n} as ${inv.r}.`);
-            } else {
-              showToast(`Invite saved & link copied for ${inv.n} (${inv.r}).`);
-            }
-            setActiveModal(null);
           }}
         />
       )}
@@ -2829,6 +2842,7 @@ function DashboardView({
   visitors,
   activity,
   church,
+  userName,
   onOpenModal,
   onNavigate,
 }: any) {
@@ -2849,12 +2863,25 @@ function DashboardView({
   ).length;
 
   const recentSessions = [...sessions].slice(0, 6).reverse();
+  const hour = new Date().getHours();
+  const timeGreeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const rawNameWords = String(userName || "").trim().split(/\s+/).filter(Boolean);
+  const strippedNameWords = rawNameWords.filter(
+    (word, idx) =>
+      !(
+        idx === 0 &&
+        /^(pastor|pst\.?|rev\.?|reverend|elder|deacon|deaconess|brother|bro\.?|sister|sis\.?)$/i.test(
+          word
+        )
+      )
+  );
+  const firstName = (strippedNameWords[0] || rawNameWords[0] || "").trim();
 
   return (
     <>
       <div className="portal-hd portal-dashboard-hd">
         <div className="portal-hd-intro">
-          <h1>Welcome back, Pastor</h1>
+          <h1>{firstName ? `${timeGreeting}, ${firstName}` : timeGreeting}</h1>
           <p>
             <span>Here’s how {church.n} is doing today</span>
             <span className="portal-hd-dot-sep">·</span>
@@ -3317,6 +3344,7 @@ function AttendanceView({
   sessions,
   currentSessionId,
   churchName = "Grace Chapel",
+  canReopenHeadcount = false,
   onSelectSession,
   onToggleAttendance,
   onMarkAllPresent,
@@ -3329,8 +3357,46 @@ function AttendanceView({
   showToast,
 }: any) {
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
-  const [activeTab, setActiveTab] = useState<"manual" | "qr" | "visitor" | "reports">("manual");
+  const [activeTab, setActiveTab] = useState<"manual" | "qr" | "visitor" | "live" | "reports">("manual");
   const [isMobileTabMenuOpen, setIsMobileTabMenuOpen] = useState(false);
+
+  // Live Headcount Counter state
+  const PRESET_COUNTING_ZONES = [
+    "Main Sanctuary",
+    "Overflow Hall",
+    "Balcony / Gallery",
+    "Main Entrance / Gate",
+  ];
+  const [activeZone, setActiveZone] = useState<string>("Main Sanctuary");
+  const [customZoneName, setCustomZoneName] = useState<string>("");
+  const [headcountZones, setHeadcountZones] = useState<any[]>([]);
+  const [headcountTotals, setHeadcountTotals] = useState<{
+    adult_males: number;
+    adult_females: number;
+    male_children: number;
+    female_children: number;
+    total: number;
+  }>({
+    adult_males: 0,
+    adult_females: 0,
+    male_children: 0,
+    female_children: 0,
+    total: 0,
+  });
+  const [headcountFinalized, setHeadcountFinalized] = useState(false);
+  const [headcountFinalizedAt, setHeadcountFinalizedAt] = useState<string | null>(null);
+  const [headcountBusy, setHeadcountBusy] = useState(false);
+  const [manualZoneInputs, setManualZoneInputs] = useState<{
+    adult_males: string;
+    adult_females: string;
+    male_children: string;
+    female_children: string;
+  }>({
+    adult_males: "0",
+    adult_females: "0",
+    male_children: "0",
+    female_children: "0",
+  });
   const [memberSearch, setMemberSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("All");
   const [isKioskOpen, setIsKioskOpen] = useState(false);
@@ -3374,6 +3440,177 @@ function AttendanceView({
     if (match) return match;
     return filteredSessions[0] || sessions[0];
   }, [sessions, currentSessionId, filteredSessions]);
+
+  // Load & sync Live Headcount for active event session
+  const fetchHeadcount = async (eventId: string) => {
+    if (!PORTAL_UUID_RE.test(eventId)) return;
+    try {
+      const res = await fetch(`/api/attendance/headcount?eventId=${encodeURIComponent(eventId)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data?.success) return;
+      setHeadcountZones(data.zones || []);
+      setHeadcountTotals(
+        data.totals || {
+          adult_males: 0,
+          adult_females: 0,
+          male_children: 0,
+          female_children: 0,
+          total: 0,
+        }
+      );
+      setHeadcountFinalized(Boolean(data.isFinalized));
+      setHeadcountFinalizedAt(data.finalizedAt || null);
+    } catch {
+      // ignore transient network errors
+    }
+  };
+
+  useEffect(() => {
+    const evId = currentSession?.id ? String(currentSession.id) : "";
+    if (!PORTAL_UUID_RE.test(evId)) {
+      setHeadcountZones([]);
+      setHeadcountTotals({ adult_males: 0, adult_females: 0, male_children: 0, female_children: 0, total: 0 });
+      setHeadcountFinalized(false);
+      setHeadcountFinalizedAt(null);
+      return;
+    }
+    void fetchHeadcount(evId);
+    if (activeTab !== "live" && activeTab !== "reports") return;
+    const timer = window.setInterval(() => {
+      void fetchHeadcount(evId);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [currentSession?.id, activeTab]);
+
+  // Keep manual input boxes synced with active zone
+  useEffect(() => {
+    const zoneRow = headcountZones.find((z: any) => z.zone_name === activeZone);
+    setManualZoneInputs({
+      adult_males: String(zoneRow?.adult_males ?? 0),
+      adult_females: String(zoneRow?.adult_females ?? 0),
+      male_children: String(zoneRow?.male_children ?? 0),
+      female_children: String(zoneRow?.female_children ?? 0),
+    });
+  }, [headcountZones, activeZone]);
+
+  const applyHeadcountDelta = async (
+    category: "adult_males" | "adult_females" | "male_children" | "female_children",
+    delta: number
+  ) => {
+    const evId = currentSession?.id ? String(currentSession.id) : "";
+    if (!PORTAL_UUID_RE.test(evId) || headcountFinalized) return;
+
+    // Optimistic local feedback
+    setHeadcountTotals((prev) => {
+      const nextCat = Math.max(0, prev[category] + delta);
+      const diff = nextCat - prev[category];
+      return {
+        ...prev,
+        [category]: nextCat,
+        total: Math.max(0, prev.total + diff),
+      };
+    });
+
+    try {
+      const res = await fetch("/api/attendance/headcount", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: evId,
+          zoneName: activeZone,
+          action: "delta",
+          category,
+          delta,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        showToast?.(data?.error || "Could not update headcount.");
+        void fetchHeadcount(evId);
+        return;
+      }
+      setHeadcountZones(data.zones || []);
+      setHeadcountTotals(data.totals);
+      setHeadcountFinalized(Boolean(data.isFinalized));
+      setHeadcountFinalizedAt(data.finalizedAt || null);
+    } catch {
+      showToast?.("Network error updating headcount.");
+      void fetchHeadcount(evId);
+    }
+  };
+
+  const applyManualZoneCount = async (nextValues?: Partial<typeof manualZoneInputs>) => {
+    const evId = currentSession?.id ? String(currentSession.id) : "";
+    if (!PORTAL_UUID_RE.test(evId) || headcountFinalized) return;
+    const merged = { ...manualZoneInputs, ...(nextValues || {}) };
+    setHeadcountBusy(true);
+    try {
+      const res = await fetch("/api/attendance/headcount", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: evId,
+          zoneName: activeZone,
+          action: "set",
+          adult_males: Math.max(0, Math.floor(Number(merged.adult_males) || 0)),
+          adult_females: Math.max(0, Math.floor(Number(merged.adult_females) || 0)),
+          male_children: Math.max(0, Math.floor(Number(merged.male_children) || 0)),
+          female_children: Math.max(0, Math.floor(Number(merged.female_children) || 0)),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        showToast?.(data?.error || "Could not save zone count.");
+        return;
+      }
+      setHeadcountZones(data.zones || []);
+      setHeadcountTotals(data.totals);
+      setHeadcountFinalized(Boolean(data.isFinalized));
+      showToast?.(`Saved headcount for ${activeZone}.`);
+    } catch {
+      showToast?.("Network error saving headcount.");
+    } finally {
+      setHeadcountBusy(false);
+    }
+  };
+
+  const handleFinalizeHeadcount = async (actionType: "finalize" | "reopen") => {
+    const evId = currentSession?.id ? String(currentSession.id) : "";
+    if (!PORTAL_UUID_RE.test(evId)) return;
+    setHeadcountBusy(true);
+    try {
+      const res = await fetch("/api/attendance/headcount", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: evId,
+          zoneName: activeZone,
+          action: actionType,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        showToast?.(data?.error || "Could not update session status.");
+        return;
+      }
+      setHeadcountZones(data.zones || []);
+      setHeadcountTotals(data.totals);
+      setHeadcountFinalized(Boolean(data.isFinalized));
+      setHeadcountFinalizedAt(data.finalizedAt || null);
+      showToast?.(
+        actionType === "finalize"
+          ? `Attendance finalised: ${data.totals?.total || 0} worshippers recorded!`
+          : "Attendance counting reopened for updates."
+      );
+    } catch {
+      showToast?.("Network error updating headcount status.");
+    } finally {
+      setHeadcountBusy(false);
+    }
+  };
 
   const liveCheckInPath = currentSession && PORTAL_UUID_RE.test(String(currentSession.id))
     ? `/portal/checkin?eventId=${encodeURIComponent(String(currentSession.id))}&church=${encodeURIComponent(churchName || "Church Workspace")}&cat=${encodeURIComponent(currentSession.category || "Sunday Celebration Service")}&date=${encodeURIComponent(currentSession.d || "Today")}`
@@ -3573,7 +3810,10 @@ function AttendanceView({
   const manualCount = manualList.length;
   const qrCount = qrList.length;
   const visitorCount = visitorList.length;
-  const totalAttendance = manualCount + qrCount + visitorCount;
+  const headcountTotal = headcountTotals.total || 0;
+  const totalAttendance = headcountTotal > 0
+    ? Math.max(headcountTotal, manualCount + qrCount + visitorCount)
+    : manualCount + qrCount + visitorCount;
   const totalMembers = members.length;
   const manualPct = totalMembers ? Math.round((manualCount / totalMembers) * 100) : 0;
 
@@ -3815,6 +4055,7 @@ Theme: ${currentSession.notes || "Worship Service"}
 
 *ATTENDANCE METRICS SUMMARY:*
 • Total Worshippers: ${totalAttendance} worshippers
+• Live Headcount Total: ${headcountTotal} (${headcountTotals.adult_males} Adult Males, ${headcountTotals.adult_females} Adult Females, ${headcountTotals.male_children} Male Children, ${headcountTotals.female_children} Female Children)${headcountFinalized ? " [FINALISED]" : ""}
 • Manual Usher Roster: ${manualCount} members (${manualShare}% contribution)
 • Entrance QR Self Check-Ins: ${qrCount} members (${qrShare}% contribution)
 • First-Time Visitors: ${visitorCount} souls welcomed (${visitorShare}% contribution)
@@ -3838,7 +4079,17 @@ _Prepared by ${churchName || "Church"} Administration._`;
             Track attendance across Roster, QR Check-In, and First-Time Visitors.
           </p>
         </div>
-        <div className="portal-acts">
+        <div className="portal-acts" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {currentSession && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("live")}
+              className="portal-btn"
+            >
+              <SvgIcon name="users" />
+              <span>Live Counter ({headcountTotal})</span>
+            </button>
+          )}
           <button onClick={onNewSession} className="portal-btn p">
             <SvgIcon name="plus" />
             <span>New session</span>
@@ -3877,7 +4128,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
               <select
                 className="portal-att-select"
                 value={currentSession.id}
-                onChange={(e) => onSelectSession(Number(e.target.value))}
+                onChange={(e) => onSelectSession(e.target.value)}
                 aria-label="Select active service session"
               >
                 {filteredSessions.map((s: any) => {
@@ -3948,6 +4199,12 @@ _Prepared by ${churchName || "Church"} Administration._`;
                 </div>
               </div>
               <div className="portal-att-mini-chip">
+                <div className="portal-att-mini-chip-lbl">Headcount</div>
+                <div className="portal-att-mini-chip-val" style={{ color: "var(--bl)" }}>
+                  {headcountTotal}
+                </div>
+              </div>
+              <div className="portal-att-mini-chip">
                 <div className="portal-att-mini-chip-lbl">Visitors</div>
                 <div className="portal-att-mini-chip-val" style={{ color: "var(--rd)" }}>
                   {visitorCount}
@@ -3972,8 +4229,9 @@ _Prepared by ${churchName || "Church"} Administration._`;
         <>
           {/* Mobile Tab Dropdown with crisp SVG icons for responsive touch navigation */}
           {(() => {
-            const attendanceTabs: { id: "manual" | "qr" | "visitor" | "reports"; label: string; icon: string; count?: number }[] = [
-              { id: "manual", label: "Manual Usher Roster", icon: "users", count: manualCount },
+            const attendanceTabs: { id: "manual" | "qr" | "visitor" | "live" | "reports"; label: string; icon: string; count?: number }[] = [
+              { id: "live", label: "Live Headcount Counter", icon: "users", count: headcountTotal },
+              { id: "manual", label: "Manual Usher Roster", icon: "check", count: manualCount },
               { id: "qr", label: "Entrance QR Scanner", icon: "qr", count: qrCount },
               { id: "visitor", label: "First-Time Visitors", icon: "uplus", count: visitorCount },
               { id: "reports", label: "Automated Reports & Briefs", icon: "chart" },
@@ -4034,10 +4292,20 @@ _Prepared by ${churchName || "Church"} Administration._`;
           <div className="portal-att-nav">
             <button
               type="button"
+              className={`portal-att-nav-btn ${activeTab === "live" ? "active" : ""}`}
+              onClick={() => setActiveTab("live")}
+            >
+              <SvgIcon name="users" />
+              <span>Live Headcount</span>
+              <span className="portal-att-nav-badge">{headcountTotal}</span>
+            </button>
+
+            <button
+              type="button"
               className={`portal-att-nav-btn ${activeTab === "manual" ? "active" : ""}`}
               onClick={() => setActiveTab("manual")}
             >
-              <SvgIcon name="users" />
+              <SvgIcon name="check" />
               <span>Manual Roster</span>
               <span className="portal-att-nav-badge">{manualCount}</span>
             </button>
@@ -4722,10 +4990,361 @@ _Prepared by ${churchName || "Church"} Administration._`;
               )}
 
               {/* =========================================================
-              TAB 4: AUTOMATIC REPORTS (THE THREE COMBINED & ANALYZED)
-              ========================================================= */}
+                  TAB: LIVE HEADCOUNT COUNTER FOR USHERS
+                  ========================================================= */}
+              {activeTab === "live" && (() => {
+                const activeZoneData = headcountZones.find((z: any) => z.zone_name === activeZone) || {
+                  zone_name: activeZone,
+                  adult_males: 0,
+                  adult_females: 0,
+                  male_children: 0,
+                  female_children: 0,
+                };
+                const activeZoneTotal =
+                  Number(activeZoneData.adult_males || 0) +
+                  Number(activeZoneData.adult_females || 0) +
+                  Number(activeZoneData.male_children || 0) +
+                  Number(activeZoneData.female_children || 0);
+                const categories: {
+                  key: "adult_males" | "adult_females" | "male_children" | "female_children";
+                  label: string;
+                  hint: string;
+                  accent: string;
+                }[] = [
+                  { key: "adult_males", label: "Adult Males", hint: "Men in attendance", accent: "#2563eb" },
+                  { key: "adult_females", label: "Adult Females", hint: "Women in attendance", accent: "#6d2a3c" },
+                  { key: "male_children", label: "Male Children", hint: "Boys / Junior church", accent: "#059669" },
+                  { key: "female_children", label: "Female Children", hint: "Girls / Junior church", accent: "#b8862d" },
+                ];
+                const availableZones = Array.from(
+                  new Set([
+                    ...PRESET_COUNTING_ZONES,
+                    ...headcountZones.map((z: any) => z.zone_name).filter(Boolean),
+                    activeZone,
+                  ])
+                );
+
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    {/* Hero Grand Total Card */}
+                    <div
+                      className="portal-cd"
+                      style={{
+                        padding: "20px",
+                        background: "linear-gradient(135deg, rgba(109, 42, 60, 0.06), rgba(184, 134, 45, 0.08))",
+                        border: "1px solid rgba(109, 42, 60, 0.2)",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
+                        <div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                            <span className={`portal-pill ${headcountFinalized ? "ok" : "go"}`}>
+                              {headcountFinalized ? "Finalised Attendance" : "Live Counting Active"}
+                            </span>
+                            <span style={{ fontSize: 12, color: "var(--mu)", fontWeight: 600 }}>
+                              Zone: <strong style={{ color: "var(--tx)" }}>{activeZone}</strong> ({activeZoneTotal})
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--mu)" }}>
+                            Total Service Attendance (All Zones Combined)
+                          </div>
+                          <div style={{ fontSize: 44, fontWeight: 800, lineHeight: 1.05, color: "var(--tx)", fontFamily: "serif", marginTop: 4 }}>
+                            {headcountTotal.toLocaleString("en-NG")}
+                          </div>
+                          {headcountFinalizedAt && (
+                            <div style={{ fontSize: 12, color: "#059669", fontWeight: 600, marginTop: 6 }}>
+                              Finalised on {new Date(headcountFinalizedAt).toLocaleString()}
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
+                          {!headcountFinalized ? (
+                            <button
+                              type="button"
+                              disabled={headcountBusy}
+                              onClick={() => handleFinalizeHeadcount("finalize")}
+                              className="portal-btn p"
+                              style={{ minWidth: 210, justifyContent: "center", height: 44 }}
+                            >
+                              <SvgIcon name="check" />
+                              <span>{headcountBusy ? "Saving..." : "Save & Finalise Attendance"}</span>
+                            </button>
+                          ) : (
+                            canReopenHeadcount && (
+                              <button
+                                type="button"
+                                disabled={headcountBusy}
+                                onClick={() => handleFinalizeHeadcount("reopen")}
+                                className="portal-btn"
+                                style={{ minWidth: 210, justifyContent: "center", height: 42 }}
+                              >
+                                <SvgIcon name="edit" />
+                                <span>{headcountBusy ? "Reopening..." : "Reopen Headcount"}</span>
+                              </button>
+                            )
+                          )}
+                          <span style={{ fontSize: 11.5, color: "var(--mu)", textAlign: "right" }}>
+                            Auto-syncs every 4 seconds across authorised ushers
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Counting Zone / Entrance Bar (Prevents Duplicate Usher Counting) */}
+                    <div className="portal-cd" style={{ padding: "14px 16px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 10 }}>
+                        <div style={{ flex: 1, minWidth: 220 }}>
+                          <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, color: "var(--mu)", marginBottom: 6 }}>
+                            Assigned Counting Zone / Entrance
+                          </label>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {availableZones.map((zone) => (
+                              <button
+                                key={zone}
+                                type="button"
+                                onClick={() => setActiveZone(zone)}
+                                className={`portal-btn sm ${activeZone === zone ? "p" : ""}`}
+                              >
+                                {zone}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            type="text"
+                            placeholder="Add zone (e.g. Choir Stand)"
+                            value={customZoneName}
+                            onChange={(e) => setCustomZoneName(e.target.value)}
+                            style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--bd)", fontSize: 12.5, minWidth: 180 }}
+                          />
+                          <button
+                            type="button"
+                            className="portal-btn sm"
+                            onClick={() => {
+                              const cleaned = customZoneName.trim();
+                              if (!cleaned) return;
+                              setActiveZone(cleaned);
+                              setCustomZoneName("");
+                            }}
+                          >
+                            Switch Zone
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4 Large Touch-Friendly Category Counters */}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+                      {categories.map((cat) => {
+                        const zoneVal = Number(activeZoneData[cat.key] || 0);
+                        const totalVal = Number(headcountTotals[cat.key] || 0);
+                        return (
+                          <div
+                            key={cat.key}
+                            className="portal-cd"
+                            style={{
+                              padding: "16px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 10,
+                              borderTop: `3px solid ${cat.accent}`,
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                              <div>
+                                <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--tx)" }}>{cat.label}</div>
+                                <div style={{ fontSize: 11.5, color: "var(--mu)" }}>{cat.hint}</div>
+                              </div>
+                              <span style={{ fontSize: 11, fontWeight: 700, color: cat.accent, background: "rgba(0,0,0,0.04)", padding: "2px 8px", borderRadius: 99 }}>
+                                All zones: {totalVal}
+                              </span>
+                            </div>
+
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <button
+                                type="button"
+                                disabled={headcountFinalized || zoneVal <= 0}
+                                onClick={() => applyHeadcountDelta(cat.key, -1)}
+                                className="portal-btn"
+                                style={{ width: 48, height: 48, justifyContent: "center", fontSize: 22, fontWeight: 700, padding: 0 }}
+                                aria-label={`Decrease ${cat.label}`}
+                              >
+                                −
+                              </button>
+
+                              <input
+                                type="number"
+                                min={0}
+                                disabled={headcountFinalized}
+                                value={manualZoneInputs[cat.key]}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setManualZoneInputs((prev) => ({ ...prev, [cat.key]: val }));
+                                }}
+                                onBlur={() => applyManualZoneCount()}
+                                style={{
+                                  flex: 1,
+                                  textAlign: "center",
+                                  fontSize: 24,
+                                  fontWeight: 800,
+                                  height: 48,
+                                  borderRadius: 10,
+                                  border: "1px solid var(--bd)",
+                                  color: "var(--tx)",
+                                  background: headcountFinalized ? "rgba(0,0,0,0.03)" : "#fff",
+                                }}
+                                aria-label={`${cat.label} count`}
+                              />
+
+                              <button
+                                type="button"
+                                disabled={headcountFinalized}
+                                onClick={() => applyHeadcountDelta(cat.key, 1)}
+                                className="portal-btn p"
+                                style={{ width: 48, height: 48, justifyContent: "center", fontSize: 22, fontWeight: 700, padding: 0 }}
+                                aria-label={`Increase ${cat.label}`}
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            {!headcountFinalized && (
+                              <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
+                                {[5, 10].map((step) => (
+                                  <button
+                                    key={step}
+                                    type="button"
+                                    onClick={() => applyHeadcountDelta(cat.key, step)}
+                                    style={{
+                                      fontSize: 11.5,
+                                      fontWeight: 700,
+                                      padding: "3px 10px",
+                                      borderRadius: 99,
+                                      border: "1px solid var(--bd)",
+                                      background: "rgba(255,255,255,0.8)",
+                                      cursor: "pointer",
+                                      color: "var(--tx)",
+                                    }}
+                                  >
+                                    +{step}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Save Initial Count / Multi-Usher Zones Summary */}
+                    <div className="portal-cd" style={{ padding: "14px 16px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                        <div>
+                          <h4 style={{ margin: 0, fontSize: 14 }}>Zone-by-Zone Usher Breakdown</h4>
+                          <small style={{ color: "var(--mu)" }}>
+                            Each entrance or usher updates its own zone concurrently without overwriting other ushers.
+                          </small>
+                        </div>
+                        {!headcountFinalized && (
+                          <button
+                            type="button"
+                            disabled={headcountBusy}
+                            onClick={() => applyManualZoneCount()}
+                            className="portal-btn sm"
+                          >
+                            Save Manual Numbers ({activeZone})
+                          </button>
+                        )}
+                      </div>
+
+                      {headcountZones.length > 0 ? (
+                        <div className="portal-tw">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Zone / Entrance</th>
+                                <th>Adult Males</th>
+                                <th>Adult Females</th>
+                                <th>Male Children</th>
+                                <th>Female Children</th>
+                                <th>Zone Total</th>
+                                <th>Last Updated By</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {headcountZones.map((z: any) => {
+                                const zSum =
+                                  Number(z.adult_males || 0) +
+                                  Number(z.adult_females || 0) +
+                                  Number(z.male_children || 0) +
+                                  Number(z.female_children || 0);
+                                return (
+                                  <tr key={z.zone_name}>
+                                    <td><strong>{z.zone_name}</strong></td>
+                                    <td>{z.adult_males}</td>
+                                    <td>{z.adult_females}</td>
+                                    <td>{z.male_children}</td>
+                                    <td>{z.female_children}</td>
+                                    <td><strong>{zSum}</strong></td>
+                                    <td><small style={{ color: "var(--mu)" }}>{z.updated_by_name || "Usher"}</small></td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: 12.5, color: "var(--mu)" }}>
+                          Tap +1 or enter your initial count above to start recording live headcounts for {activeZone}.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* =========================================================
+                  TAB 4: AUTOMATIC REPORTS (THE THREE COMBINED & ANALYZED)
+                  ========================================================= */}
               {activeTab === "reports" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  {/* Live Headcount Category Summary inside Reports */}
+                  {headcountTotal > 0 && (
+                    <div className="portal-cd" style={{ padding: "16px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                        <div>
+                          <h3 style={{ margin: 0, fontSize: 15.5 }}>Live Headcount Demographics Breakdown</h3>
+                          <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--mu)" }}>
+                            {headcountFinalized ? "Finalised session figures" : "Live counting figures"} across {Math.max(1, headcountZones.length)} counting zone(s)
+                          </p>
+                        </div>
+                        <span className={`portal-pill ${headcountFinalized ? "ok" : "go"}`}>
+                          {headcountFinalized ? "Finalised" : "Live"} · {headcountTotal} Total
+                        </span>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
+                        <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bd)", background: "rgba(37,99,235,0.04)" }}>
+                          <div style={{ fontSize: 11.5, color: "var(--mu)", fontWeight: 600 }}>Adult Males</div>
+                          <div style={{ fontSize: 20, fontWeight: 800, color: "#2563eb" }}>{headcountTotals.adult_males}</div>
+                        </div>
+                        <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bd)", background: "rgba(109,42,60,0.04)" }}>
+                          <div style={{ fontSize: 11.5, color: "var(--mu)", fontWeight: 600 }}>Adult Females</div>
+                          <div style={{ fontSize: 20, fontWeight: 800, color: "#6d2a3c" }}>{headcountTotals.adult_females}</div>
+                        </div>
+                        <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bd)", background: "rgba(5,150,105,0.04)" }}>
+                          <div style={{ fontSize: 11.5, color: "var(--mu)", fontWeight: 600 }}>Male Children</div>
+                          <div style={{ fontSize: 20, fontWeight: 800, color: "#059669" }}>{headcountTotals.male_children}</div>
+                        </div>
+                        <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--bd)", background: "rgba(184,134,45,0.06)" }}>
+                          <div style={{ fontSize: 11.5, color: "var(--mu)", fontWeight: 600 }}>Female Children</div>
+                          <div style={{ fontSize: 20, fontWeight: 800, color: "#b8862d" }}>{headcountTotals.female_children}</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   {/* Top Consolidated Metrics */}
                   <div className="portal-cd" style={{ padding: "16px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
@@ -4854,9 +5473,10 @@ Presiding Pastor : ${currentSession.preacher || "Pastor in charge"}
 
 ATTENDANCE CHANNELS BREAKDOWN:
 ----------------------------------------------------------
-1. Manual Usher Roster       : ${manualCount} members (${manualShare}%)
-2. Digital QR Code Check-Ins : ${qrCount} members (${qrShare}%)
-3. First-Time Visitors       : ${visitorCount} souls welcomed (${visitorShare}%)
+1. Live Usher Headcount      : ${headcountTotal} (${headcountTotals.adult_males} Adult Males, ${headcountTotals.adult_females} Adult Females, ${headcountTotals.male_children} Male Children, ${headcountTotals.female_children} Female Children)${headcountFinalized ? " [FINALISED]" : ""}
+2. Manual Usher Roster       : ${manualCount} members (${manualShare}%)
+3. Digital QR Code Check-Ins : ${qrCount} members (${qrShare}%)
+4. First-Time Visitors       : ${visitorCount} souls welcomed (${visitorShare}%)
 ----------------------------------------------------------
 TOTAL CONGREGATION HEADCOUNT : ${totalAttendance} Worshippers
 
@@ -9972,6 +10592,7 @@ function InviteStaffModal({
   const [customMessage, setCustomMessage] = useState("");
   const [messageEdited, setMessageEdited] = useState(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const effectiveRole = role === "Custom Role" ? customRole.trim() || "Ministry Worker" : role;
   const isAdminInv = isAdminRoleName(effectiveRole);
@@ -10012,7 +10633,7 @@ function InviteStaffModal({
     });
   };
 
-  const submitInvite = (sendViaWhatsApp: boolean) => {
+  const submitInvite = async (sendViaWhatsApp: boolean) => {
     if (!name.trim() && !phone.trim() && !email.trim()) {
       setError("Please enter the person's name or WhatsApp number.");
       return;
@@ -10036,20 +10657,31 @@ function InviteStaffModal({
       : `Hello ${finalName},\n\nYou have been invited to serve at *${churchName}* on REDDOX as *${effectiveRole}*.\n\nAssigned workspace access: ${accessSummary}\n\nTap the link below to create your account and open your workspace:\n${finalUrl}`;
     const whatsAppUrl = buildWhatsAppInviteUrl(phone, finalMessage);
 
-    onSave(
-      {
-        inviteId,
-        n: finalName,
-        e: email.trim(),
-        ph: phone.trim(),
-        r: effectiveRole,
-        allowedViews: resolvedViews,
-        inviteUrl: finalUrl,
-        customMessage: finalMessage,
-        whatsAppUrl,
-      },
-      sendViaWhatsApp
-    );
+    setError("");
+    setSaving(true);
+    try {
+      const res = await onSave(
+        {
+          inviteId,
+          n: finalName,
+          e: email.trim(),
+          ph: phone.trim(),
+          r: effectiveRole,
+          allowedViews: resolvedViews,
+          inviteUrl: finalUrl,
+          customMessage: finalMessage,
+          whatsAppUrl,
+        },
+        sendViaWhatsApp
+      );
+      if (res && res.ok === false) {
+        setError(res.error || "Could not create staff invite.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create staff invite.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -10200,23 +10832,40 @@ function InviteStaffModal({
           />
         </div>
 
-        {error && <div className="er" style={{ display: "block", marginBottom: 10 }}>{error}</div>}
+        {error && (
+          <div
+            style={{
+              display: "block",
+              marginBottom: 10,
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "rgba(179, 38, 30, 0.08)",
+              border: "1px solid var(--er)",
+              color: "var(--er)",
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            {error}
+          </div>
+        )}
 
         <div className="portal-mf" style={{ flexWrap: "wrap", gap: 8 }}>
-          <button type="button" onClick={onClose} className="portal-btn">
+          <button type="button" onClick={onClose} className="portal-btn" disabled={saving}>
             Cancel
           </button>
           <button
             type="button"
+            disabled={saving}
             onClick={() => submitInvite(false)}
             className="portal-btn"
           >
             <SvgIcon name="copy" />
-            <span>Save &amp; Copy Link</span>
+            <span>{saving ? "Saving..." : "Save & Copy Link"}</span>
           </button>
-          <button type="submit" className="portal-btn p portal-wa-primary">
+          <button type="submit" disabled={saving} className="portal-btn p portal-wa-primary">
             <SvgIcon name="send" />
-            <span>Send via WhatsApp</span>
+            <span>{saving ? "Sending..." : "Send via WhatsApp"}</span>
           </button>
         </div>
       </form>

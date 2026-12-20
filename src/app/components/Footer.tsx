@@ -14,6 +14,8 @@ const quickLinks = [
   { name: "Ministers", href: "/#ministers" },
   { name: "Departments", href: "/#departments" },
   { name: "Contact", href: "/#contact" },
+  { name: "Terms of Service", href: "/terms" },
+  { name: "Privacy Policy", href: "/privacy" },
 ];
 
 const socialLinks = [

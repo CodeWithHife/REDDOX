@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { createClient } from "@/utils/supabase/client";
+import { formatNigerianPhone, isValidNigerianPhone } from "@/lib/phone";
 import { parseMemberSpreadsheet, ParsedMemberRow } from "@/lib/spreadsheetParser";
 import "./onboarding.css";
 
@@ -222,11 +223,11 @@ export default function OnboardingPage() {
       errs.city = "Enter the city or town where your church is located.";
     }
 
-    const cleanPhone = formData.phone.replace(/[\s\-().]/g, "");
+    const cleanPhone = formData.phone.trim();
     if (!cleanPhone) {
       errs.phone = "Enter a church contact or WhatsApp phone number.";
-    } else if (!/^\+?\d{7,15}$/.test(cleanPhone)) {
-      errs.phone = "Enter a valid phone number, for example 0801 234 5678.";
+    } else if (!isValidNigerianPhone(cleanPhone)) {
+      errs.phone = "Enter a valid Nigerian phone number (e.g. 0803 123 4567 or +234 803 123 4567).";
     }
 
     if (formData.den === "Other" && formData.denO.trim().length > 60) {
@@ -654,8 +655,16 @@ export default function OnboardingPage() {
                             id="f-phone"
                             type="tel"
                             autoComplete="tel"
-                            placeholder="0801 234 5678"
+                            placeholder="0803 123 4567"
                             value={formData.phone}
+                            onBlur={() => {
+                              if (isValidNigerianPhone(formData.phone)) {
+                                const formatted = formatNigerianPhone(formData.phone);
+                                const updated = { ...formData, phone: formatted };
+                                setFormData(updated);
+                                saveDraft(updated, 1);
+                              }
+                            }}
                             onChange={(e) => {
                               const updated = { ...formData, phone: e.target.value };
                               setFormData(updated);

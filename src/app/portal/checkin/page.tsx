@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
+import { formatNigerianPhone, isValidNigerianPhone } from "@/lib/phone";
 import "../portal-dashboard.css";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -113,6 +114,11 @@ function CheckInContent() {
       setErrorMsg("Please enter your full name.");
       return;
     }
+    if (phone.trim() && !isValidNigerianPhone(phone.trim())) {
+      setErrorMsg("Please enter a valid Nigerian phone number (e.g. 0803 123 4567).");
+      return;
+    }
+    const formattedPhone = phone.trim() ? formatNigerianPhone(phone.trim()) : "";
 
     setErrorMsg("");
     setMemberNotFound(false);
@@ -133,7 +139,7 @@ function CheckInContent() {
           mode: "member",
           name: trimmedName,
           dept: dept || "General / Sanctuary",
-          phone: phone.trim(),
+          phone: formattedPhone,
           email: email.trim(),
         }),
       });
@@ -179,6 +185,11 @@ function CheckInContent() {
       setErrorMsg("Please enter your phone number so our welcome team can connect.");
       return;
     }
+    if (!isValidNigerianPhone(visPhone.trim())) {
+      setErrorMsg("Please enter a valid Nigerian phone number (e.g. 0803 123 4567 or +234 803 123 4567).");
+      return;
+    }
+    const formattedVisPhone = formatNigerianPhone(visPhone.trim());
 
     setErrorMsg("");
     setSubmitting(true);
@@ -195,7 +206,7 @@ function CheckInContent() {
           eventId: sessionInfo.id,
           mode: "visitor",
           name: visName.trim(),
-          phone: visPhone.trim(),
+          phone: formattedVisPhone,
           dateOfBirth: visDob || undefined,
           gender: visGender,
           dept: visDept,

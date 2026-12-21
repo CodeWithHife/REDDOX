@@ -138,7 +138,7 @@ export default function ContactDetails() {
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="e.g. 2348000000000"
+                    placeholder="e.g. 0803 123 4567"
                     className="w-full bg-[#0B1E3D] border border-white/15 rounded-lg px-4 py-3 text-white text-sm placeholder:text-gray-500 focus:outline-none focus:border-[#D4AF37] transition-colors"
                   />
                 </div>

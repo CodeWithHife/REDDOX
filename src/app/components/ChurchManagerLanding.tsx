@@ -408,13 +408,13 @@ export default function ChurchManagerLanding() {
         </div>
         <div className="w">
           <h1>
-            Every <em>soul</em> counted.<br className="hero-br" />
-            Every <u>service</u> remembered.
+            Run your <em>church</em> clearly.<br className="hero-br" />
+            Shepherd every <u>member</u> well.
           </h1>
           <p className="l">
-            Welcome first-timers, track service attendance, record tithes and
-            offerings, and keep every ministry in step, all in one place for
-            pastors, ushers and members.
+            Bring member care, Sunday attendance, live usher headcounts, tithe and
+            offering records, and ministry teams together in one calm workspace
+            built for pastors and church workers.
           </p>
           <div className="hb">
             <Link href="/auth#signup" className="btn r big">

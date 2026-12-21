@@ -8,6 +8,7 @@ import QRCode from "qrcode";
 import { useAuth, clearReddoxLocalStorage } from "@/context/AuthContext";
 import { createClient } from "@/utils/supabase/client";
 import { parseMemberSpreadsheet } from "@/lib/spreadsheetParser";
+import { formatNigerianPhone, isValidNigerianPhone } from "@/lib/phone";
 import {
   ALL_VIEW_IDS,
   isAdminRoleName,
@@ -3911,6 +3912,11 @@ function AttendanceView({
       setVisError("Please enter a phone number for pastoral follow-up.");
       return;
     }
+    if (!isValidNigerianPhone(visPhone.trim())) {
+      setVisError("Please enter a valid Nigerian phone number (e.g. 0803 123 4567).");
+      return;
+    }
+    const formattedVisPhone = formatNigerianPhone(visPhone.trim());
 
     const now = new Date();
     const timeFormatted = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -3918,7 +3924,7 @@ function AttendanceView({
     const newVis = {
       id: Date.now(),
       n: visName.trim(),
-      ph: visPhone.trim(),
+      ph: formattedVisPhone,
       em: visEmail.trim(),
       g: visGender,
       w: visInvitedBy.trim() || "Ushering Unit",
@@ -8633,12 +8639,21 @@ function SettingsView({
           const [uploadError, setUploadError] = useState("");
 
   const handleManualSubmit = (e: React.FormEvent) => {
-            e.preventDefault();
-          if (!name.trim()) {
-            setError("Please enter the member's full name.");
-          return;
+    e.preventDefault();
+    if (!name.trim()) {
+      setError("Please enter the member's full name.");
+      return;
     }
-          onSave({n: name.trim(), e: email.trim() || "—", ph: phone.trim() || "—", d: dept });
+    if (phone.trim() && !isValidNigerianPhone(phone.trim())) {
+      setError("Enter a valid Nigerian phone number (e.g. 0803 123 4567).");
+      return;
+    }
+    onSave({
+      n: name.trim(),
+      e: email.trim() || "—",
+      ph: phone.trim() ? formatNigerianPhone(phone.trim()) : "—",
+      d: dept,
+    });
   };
 
   // Helper: Decode Adobe ASCII85 encoded byte streams in PDF
@@ -10195,27 +10210,31 @@ function SettingsView({
                                 const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
-                                  e.preventDefault();
-                                if (!name.trim()) {
-                                  setError("Please enter the visitor's name.");
-                                return;
+    e.preventDefault();
+    if (!name.trim()) {
+      setError("Please enter the visitor's name.");
+      return;
     }
-                                const d = dateStr
-                                ? new Date(dateStr + "T12:00:00").toLocaleString("en", {
-                                  month: "short",
-                                day: "numeric",
-      })
-                                : "Today";
-                                onSave({
-                                  n: name.trim(),
-                                  ph: phone.trim(),
-                                  dob: dob || undefined,
-                                  visitDate: dateStr || new Date().toISOString().slice(0, 10),
-                                  d,
-                                  w: worker,
-                                  s: "New",
-                                  nt: notes.trim(),
-                                });
+    if (phone.trim() && !isValidNigerianPhone(phone.trim())) {
+      setError("Enter a valid Nigerian phone number (e.g. 0803 123 4567).");
+      return;
+    }
+    const d = dateStr
+      ? new Date(dateStr + "T12:00:00").toLocaleString("en", {
+          month: "short",
+          day: "numeric",
+        })
+      : "Today";
+    onSave({
+      n: name.trim(),
+      ph: phone.trim() ? formatNigerianPhone(phone.trim()) : "",
+      dob: dob || undefined,
+      visitDate: dateStr || new Date().toISOString().slice(0, 10),
+      d,
+      w: worker,
+      s: "New",
+      nt: notes.trim(),
+    });
   };
 
                                 return (
@@ -10551,16 +10570,21 @@ function InviteStaffModal({
       setError("Please enter the person's name or WhatsApp number.");
       return;
     }
+    if (phone.trim() && !isValidNigerianPhone(phone.trim())) {
+      setError("Enter a valid Nigerian WhatsApp number (e.g. 0803 123 4567 or +234 803 123 4567).");
+      return;
+    }
+    const formattedPhone = phone.trim() ? formatNigerianPhone(phone.trim()) : "";
     if (role === "Custom Role" && !customRole.trim()) {
       setError("Please specify the custom ministry role title.");
       return;
     }
-    const finalName = name.trim() || (email.trim() ? email.split("@")[0] : phone.trim());
+    const finalName = name.trim() || (email.trim() ? email.split("@")[0] : formattedPhone);
     const finalUrl = buildStaffInviteUrl(portalBaseUrl, {
       inviteId,
       name: finalName,
       email: email.trim() || undefined,
-      phone: phone.trim() || undefined,
+      phone: formattedPhone || undefined,
       role: effectiveRole,
       churchName,
       allowedViews: resolvedViews,
@@ -10568,7 +10592,7 @@ function InviteStaffModal({
     const finalMessage = messageEdited
       ? customMessage
       : `Hello ${finalName},\n\nYou have been invited to serve at *${churchName}* on REDDOX as *${effectiveRole}*.\n\nAssigned workspace access: ${accessSummary}\n\nTap the link below to create your account and open your workspace:\n${finalUrl}`;
-    const whatsAppUrl = buildWhatsAppInviteUrl(phone, finalMessage);
+    const whatsAppUrl = buildWhatsAppInviteUrl(formattedPhone, finalMessage);
 
     setError("");
     setSaving(true);
@@ -10578,7 +10602,7 @@ function InviteStaffModal({
           inviteId,
           n: finalName,
           e: email.trim(),
-          ph: phone.trim(),
+          ph: formattedPhone,
           r: effectiveRole,
           allowedViews: resolvedViews,
           inviteUrl: finalUrl,

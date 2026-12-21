@@ -4,7 +4,7 @@ import ChurchManagerLanding from "./components/ChurchManagerLanding";
 export const metadata: Metadata = {
   title: "REDDOX – Church Operations, Reimagined",
   description:
-    "Welcome first-timers, track Sunday attendance, record tithes and offerings, and keep every ministry in step, all in one place for pastors, ushers and members.",
+    "Bring member care, Sunday attendance, live usher headcounts, tithes and offerings, and ministry teams together in one calm church workspace.",
 };
 
 export default function Home() {

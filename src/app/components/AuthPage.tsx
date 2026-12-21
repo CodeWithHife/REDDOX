@@ -12,6 +12,23 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const STRENGTH_LABELS = ["Too short", "Weak", "Fair", "Good", "Strong"];
 const STRENGTH_COLORS = ["#b3261e", "#b3261e", "#d9902f", "#b8862d", "#6d2a3c"];
 
+function getMailClientUrl(email: string): { url: string; label: string } {
+  const domain = (email.split("@")[1] || "").trim().toLowerCase();
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    return { url: "https://mail.google.com/", label: "Go to Gmail" };
+  }
+  if (domain.startsWith("yahoo.")) {
+    return { url: "https://mail.yahoo.com/", label: "Go to Yahoo Mail" };
+  }
+  if (domain === "outlook.com" || domain === "hotmail.com" || domain === "live.com" || domain === "msn.com") {
+    return { url: "https://outlook.live.com/mail/", label: "Go to Outlook Mail" };
+  }
+  if (domain === "icloud.com" || domain === "me.com" || domain === "mac.com") {
+    return { url: "https://www.icloud.com/mail", label: "Go to iCloud Mail" };
+  }
+  return { url: "mailto:", label: "Go to Mail" };
+}
+
 function scorePassword(p: string) {
   let s = 0;
   if (p.length >= 8) s++;
@@ -1122,28 +1139,43 @@ export default function AuthPage() {
                 Enter your registered church email address and we will send you recovery instructions.
               </p>
 
-              {forgotSent ? (
+              {forgotSent ? (() => {
+                const mailAction = getMailClientUrl(forgotEmail);
+                return (
                 <div className="fs-done-box" style={{ padding: "20px 0" }}>
                   <svg className="fs-done-svg" viewBox="0 0 72 72">
                     <circle cx="36" cy="36" r="29" />
                     <path d="M24 37l8 8 16-17" />
                   </svg>
-                  <h3 style={{ fontSize: 22, margin: "0 0 8px" }}>Check your inbox</h3>
+                  <h3 style={{ fontSize: 22, margin: "0 0 8px" }}>Go to your mail</h3>
                   <p style={{ fontSize: 14.5 }}>
-                    We have sent password recovery instructions to{" "}
-                    <strong>{forgotEmail}</strong>. Follow the link in the email to reset your credentials.
+                    We sent a password reset link to{" "}
+                    <strong>{forgotEmail}</strong>. Open your email inbox and click the link to set a new password.
                   </p>
-                  <div className="fs-done-actions" style={{ marginTop: 24 }}>
+                  <div className="fs-done-actions" style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <a
+                      href={mailAction.url}
+                      target={mailAction.url.startsWith("http") ? "_blank" : undefined}
+                      rel={mailAction.url.startsWith("http") ? "noopener noreferrer" : undefined}
+                      className="fs-btn"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+                    >
+                      <span>{mailAction.label}</span>
+                      <svg className="fs-arr" viewBox="0 0 24 24">
+                        <path d="M5 12h14M13 6l6 6-6 6" />
+                      </svg>
+                    </a>
                     <button
                       type="button"
-                      onClick={() => switchMode("signin")}
-                      className="fs-btn"
+                      onClick={() => setForgotSent(false)}
+                      style={{ background: "transparent", border: 0, color: "#6d2a3c", fontWeight: 600, fontSize: 13.5, cursor: "pointer", padding: "6px 0" }}
                     >
-                      &larr; Back to Sign In
+                      Use a different email / resend link
                     </button>
                   </div>
                 </div>
-              ) : (
+                );
+              })() : (
                 <form onSubmit={handleForgotSubmit} noValidate>
                   {/* Email Field */}
                   <div className={`fs-field ${forgotError ? "has-error" : ""}`}>

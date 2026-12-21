@@ -7708,7 +7708,9 @@ function SettingsView({
       const [churchId, setChurchId] = useState<string | null>(null);
       const [settingsSaving, setSettingsSaving] = useState(false);
 
-      // Password Update Form
+      // Password Update Form (locked behind explicit "Change Password" click)
+      const [isChangingPassword, setIsChangingPassword] = useState(false);
+      const [forgotEmailSent, setForgotEmailSent] = useState(false);
       const [pwData, setPwData] = useState({
         cur: "",
       nw: "",
@@ -7916,6 +7918,53 @@ function SettingsView({
         return s;
   };
 
+  const handleSaveAccountProfile = async () => {
+    if (!accountData.name.trim()) {
+      showToast?.("Please enter your full name.");
+      return;
+    }
+    setSettingsSaving(true);
+    try {
+      const supabase = createClient();
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) throw new Error("Please sign in again.");
+
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({ full_name: accountData.name.trim(), phone: accountData.phone })
+        .eq("id", authData.user.id);
+      if (profileError) throw profileError;
+
+      showToast?.("Account profile saved.");
+    } catch (error) {
+      showToast?.(error instanceof Error ? error.message : "Could not save profile.");
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const handleSendPasswordResetFromSettings = async () => {
+    const email = (accountData.email || "").trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      showToast?.("No valid email address found on this account.");
+      return;
+    }
+    setSettingsSaving(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/auth/confirm?flow=recovery`,
+      });
+      if (error) throw error;
+      setForgotEmailSent(true);
+      showToast?.(`Recovery link sent to ${email}. Check your mail.`);
+    } catch (error) {
+      showToast?.(error instanceof Error ? error.message : "Could not send password reset email.");
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pwData.cur) {
@@ -7935,21 +7984,24 @@ function SettingsView({
     try {
       const supabase = createClient();
       const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error("Please sign in again.");
+      if (authError || !authData.user?.email) throw new Error("Please sign in again.");
 
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .update({ full_name: accountData.name, phone: accountData.phone })
-        .eq("id", authData.user.id);
-      if (profileError) throw profileError;
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: authData.user.email,
+        password: pwData.cur,
+      });
+      if (verifyErr) {
+        throw new Error("Current password is incorrect.");
+      }
 
       const { error: passwordError } = await supabase.auth.updateUser({ password: pwData.nw });
       if (passwordError) throw passwordError;
 
       setPwData({ cur: "", nw: "", cf: "" });
-      showToast?.("Profile and password updated successfully.");
+      setIsChangingPassword(false);
+      showToast?.("Password changed successfully.");
     } catch (error) {
-      showToast?.(error instanceof Error ? error.message : "Could not update account.");
+      showToast?.(error instanceof Error ? error.message : "Could not update password.");
     } finally {
       setSettingsSaving(false);
     }
@@ -8233,62 +8285,180 @@ function SettingsView({
             )}
 
             {settingsSection === "account" && (
-              <div className="portal-setting-subcard">
+              <div className="portal-setting-subcard" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <div className="portal-setting-field">
                   <label>Full name</label>
                   <input
                     className="portal-setting-input"
                     value={accountData.name}
                     onChange={(e) => setAccountData({ ...accountData, name: e.target.value })}
-                    placeholder="Pastor Adewale"
+                    placeholder="Your full name"
                   />
                 </div>
                 <div className="portal-setting-field">
-                  <label>Admin email</label>
+                  <label>Account email</label>
                   <input
                     className="portal-setting-input"
                     value={accountData.email}
-                    onChange={(e) => setAccountData({ ...accountData, email: e.target.value })}
-                    placeholder="adewale@gracechapel.org"
+                    readOnly
+                    disabled
+                    style={{ background: "rgba(43, 32, 21, 0.04)", color: "var(--mu)", cursor: "not-allowed" }}
                   />
                 </div>
-                <div className="portal-setting-field">
-                  <label>Current password</label>
-                  <input
-                    type="password"
-                    className="portal-setting-input"
-                    value={pwData.cur}
-                    onChange={(e) => setPwData({ ...pwData, cur: e.target.value })}
-                    placeholder="Enter current password"
-                  />
+                <div>
+                  <button
+                    type="button"
+                    disabled={settingsSaving}
+                    className="portal-setting-save-btn"
+                    onClick={handleSaveAccountProfile}
+                  >
+                    <SvgIcon name="check" />
+                    <span>{settingsSaving ? "Saving..." : "Save profile"}</span>
+                  </button>
                 </div>
-                <div className="portal-setting-field">
-                  <label>New password</label>
-                  <input
-                    type="password"
-                    className="portal-setting-input"
-                    value={pwData.nw}
-                    onChange={(e) => setPwData({ ...pwData, nw: e.target.value })}
-                    placeholder="At least 8 characters"
-                  />
+
+                {/* Security / Password Section — Non-editable unless user clicks Change Password */}
+                <div style={{ paddingTop: 14, borderTop: "1px solid var(--bd)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
+                    <div>
+                      <strong style={{ fontSize: 14, display: "block", color: "var(--tx)" }}>Password &amp; Security</strong>
+                      <small style={{ color: "var(--mu)", fontSize: 12 }}>
+                        Your password is locked until you choose to change it.
+                      </small>
+                    </div>
+                    {!isChangingPassword && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="portal-btn sm"
+                          disabled={settingsSaving}
+                          onClick={handleSendPasswordResetFromSettings}
+                        >
+                          Forgot password?
+                        </button>
+                        <button
+                          type="button"
+                          className="portal-btn sm p"
+                          onClick={() => {
+                            setIsChangingPassword(true);
+                            setForgotEmailSent(false);
+                          }}
+                        >
+                          <SvgIcon name="lock" />
+                          <span>Change password</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {!isChangingPassword ? (
+                    <>
+                      <input
+                        type="password"
+                        className="portal-setting-input"
+                        value="••••••••••••"
+                        readOnly
+                        disabled
+                        aria-label="Current password masked"
+                        style={{ background: "rgba(43, 32, 21, 0.04)", color: "var(--mu)", cursor: "not-allowed", letterSpacing: 2 }}
+                      />
+                      {forgotEmailSent && (() => {
+                        const mailDomain = (accountData.email.split("@")[1] || "").trim().toLowerCase();
+                        const mailHref =
+                          mailDomain === "gmail.com" || mailDomain === "googlemail.com"
+                            ? "https://mail.google.com/"
+                            : mailDomain.startsWith("yahoo.")
+                              ? "https://mail.yahoo.com/"
+                              : mailDomain === "outlook.com" || mailDomain === "hotmail.com" || mailDomain === "live.com"
+                                ? "https://outlook.live.com/mail/"
+                                : "mailto:";
+                        return (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              padding: "12px 14px",
+                              borderRadius: 10,
+                              background: "#ecfdf5",
+                              border: "1px solid #a7f3d0",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ fontSize: 12.5, color: "#065f46" }}>
+                              Password reset link sent to <strong>{accountData.email}</strong>. Go to your mail to reset it.
+                            </div>
+                            <a
+                              href={mailHref}
+                              target={mailHref.startsWith("http") ? "_blank" : undefined}
+                              rel={mailHref.startsWith("http") ? "noopener noreferrer" : undefined}
+                              className="portal-btn sm p"
+                              style={{ textDecoration: "none" }}
+                            >
+                              Go to Mail &rarr;
+                            </a>
+                          </div>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <form onSubmit={handleUpdatePassword} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div className="portal-setting-field">
+                        <label>Current password</label>
+                        <input
+                          type="password"
+                          className="portal-setting-input"
+                          value={pwData.cur}
+                          onChange={(e) => setPwData({ ...pwData, cur: e.target.value })}
+                          placeholder="Enter current password"
+                          autoFocus
+                        />
+                      </div>
+                      <div className="portal-setting-field">
+                        <label>New password</label>
+                        <input
+                          type="password"
+                          className="portal-setting-input"
+                          value={pwData.nw}
+                          onChange={(e) => setPwData({ ...pwData, nw: e.target.value })}
+                          placeholder="At least 8 characters"
+                        />
+                      </div>
+                      <div className="portal-setting-field">
+                        <label>Confirm new password</label>
+                        <input
+                          type="password"
+                          className="portal-setting-input"
+                          value={pwData.cf}
+                          onChange={(e) => setPwData({ ...pwData, cf: e.target.value })}
+                          placeholder="Re-type new password"
+                        />
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="portal-btn"
+                          onClick={() => {
+                            setIsChangingPassword(false);
+                            setPwData({ cur: "", nw: "", cf: "" });
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={settingsSaving}
+                          className="portal-setting-save-btn"
+                        >
+                          <SvgIcon name="check" />
+                          <span>{settingsSaving ? "Updating..." : "Update password"}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-                <div className="portal-setting-field">
-                  <label>Confirm new password</label>
-                  <input
-                    type="password"
-                    className="portal-setting-input"
-                    value={pwData.cf}
-                    onChange={(e) => setPwData({ ...pwData, cf: e.target.value })}
-                    placeholder="Re-type new password"
-                  />
-                </div>
-                <button
-                  type="button"
-                  className="portal-setting-save-btn"
-                  onClick={handleUpdatePassword}
-                >
-                  <span>Save changes</span>
-                </button>
               </div>
             )}
 

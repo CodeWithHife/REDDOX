@@ -4075,21 +4075,9 @@ _Prepared by ${churchName || "Church"} Administration._`;
       <div className="portal-hd" style={{ marginBottom: 14 }}>
         <div>
           <h1>Attendance &amp; Headcount</h1>
-          <p>
-            Track attendance across Roster, QR Check-In, and First-Time Visitors.
-          </p>
+          <p>Live usher counter, member roster, QR check-in, and visitors.</p>
         </div>
-        <div className="portal-acts" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {currentSession && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("live")}
-              className="portal-btn"
-            >
-              <SvgIcon name="users" />
-              <span>Live Counter ({headcountTotal})</span>
-            </button>
-          )}
+        <div className="portal-acts">
           <button onClick={onNewSession} className="portal-btn p">
             <SvgIcon name="plus" />
             <span>New session</span>
@@ -4097,123 +4085,87 @@ _Prepared by ${churchName || "Church"} Administration._`;
         </div>
       </div>
 
-      {/* 1. Category & Session Unified Dropdown Bar */}
-      <div className="portal-att-control-bar">
-        <div className="portal-att-select-group">
-          <div className="portal-att-select-field">
-            <label>Service Category</label>
-            <select
-              className="portal-att-select"
-              value={selectedCategory}
-              onChange={(e) => handleCategorySelect(e.target.value)}
-              aria-label="Filter service by category"
-            >
-              {SERVICE_CATEGORIES.map((cat) => {
-                const count =
-                  cat === "All Categories"
-                    ? sessions.length
-                    : sessions.filter((s: any) => (s.category || "Sunday Celebration Service") === cat).length;
-                return (
-                  <option key={cat} value={cat}>
-                    {cat} ({count})
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-
-          {currentSession && (
+      {/* Unified Compact Session Bar */}
+      <div className="portal-cd" style={{ padding: "14px 16px", marginBottom: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
+          <div style={{ display: "flex", gap: 10, flex: 1, minWidth: 250, flexWrap: "wrap" }}>
             <div className="portal-att-select-field">
-              <label>Service Session</label>
+              <label>Category</label>
               <select
                 className="portal-att-select"
-                value={currentSession.id}
-                onChange={(e) => onSelectSession(e.target.value)}
-                aria-label="Select active service session"
+                value={selectedCategory}
+                onChange={(e) => handleCategorySelect(e.target.value)}
+                aria-label="Filter service by category"
               >
-                {filteredSessions.map((s: any) => {
-                  const sTotal = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
+                {SERVICE_CATEGORIES.map((cat) => {
+                  const count =
+                    cat === "All Categories"
+                      ? sessions.length
+                      : sessions.filter((s: any) => (s.category || "Sunday Celebration Service") === cat).length;
                   return (
-                    <option key={s.id} value={s.id}>
-                      {s.n} · {s.d} ({sTotal} recorded)
+                    <option key={cat} value={cat}>
+                      {cat} ({count})
                     </option>
                   );
                 })}
               </select>
             </div>
+
+            {currentSession && (
+              <div className="portal-att-select-field">
+                <label>Service Session</label>
+                <select
+                  className="portal-att-select"
+                  value={currentSession.id}
+                  onChange={(e) => onSelectSession(e.target.value)}
+                  aria-label="Select active service session"
+                >
+                  {filteredSessions.map((s: any) => {
+                    const sTotal = (s.p?.length || 0) + (s.qrScans?.length || 0) + (s.visitors?.length || 0);
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {s.n} · {s.d} ({sTotal})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {currentSession && (
+            <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "6px 12px", borderRadius: 10, background: "rgba(43, 32, 21, 0.03)", border: "1px solid var(--bd)" }}>
+              <div>
+                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", color: "var(--mu)" }}>Total</div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: "var(--bl)", lineHeight: 1.1 }}>{totalAttendance}</div>
+              </div>
+              <div style={{ width: 1, height: 24, background: "var(--bd)" }} />
+              <div style={{ display: "flex", gap: 12, fontSize: 12, color: "var(--mu)" }}>
+                <span>Live: <strong style={{ color: "var(--tx)" }}>{headcountTotal}</strong></span>
+                <span>Roster: <strong style={{ color: "var(--tx)" }}>{manualCount}</strong></span>
+                <span>QR: <strong style={{ color: "var(--tx)" }}>{qrCount}</strong></span>
+                <span>Guests: <strong style={{ color: "var(--tx)" }}>{visitorCount}</strong></span>
+              </div>
+            </div>
           )}
         </div>
+
+        {currentSession && (
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(43, 32, 21, 0.07)", fontSize: 12, color: "var(--mu)" }}>
+            <span><strong style={{ color: "var(--tx)" }}>{currentSession.n}</strong></span>
+            <span>·</span>
+            <span>{currentSession.d} · {currentSession.time || "09:00 AM"}</span>
+            {currentSession.preacher && (
+              <>
+                <span>·</span>
+                <span>{currentSession.preacher}</span>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* 2. Streamlined Active Session Ribbon */}
-      {currentSession ? (
-        <div className="portal-att-ribbon">
-          <div className="portal-att-ribbon-left">
-            <div className="portal-att-ribbon-title-row">
-              <span className="portal-session-badge">
-                <SvgIcon name="cal" />
-                {currentSession.category || "Sunday Celebration Service"}
-              </span>
-              <h2>{currentSession.n}</h2>
-            </div>
-            <div className="portal-att-ribbon-meta">
-              <span className="portal-att-meta-item">
-                <SvgIcon name="cal" />
-                <span>{currentSession.d}</span>
-              </span>
-              <span className="portal-att-meta-item">
-                <SvgIcon name="clock" />
-                <span>{currentSession.time || "09:00 AM"}</span>
-              </span>
-              {currentSession.preacher && (
-                <span className="portal-att-meta-item">
-                  <SvgIcon name="mic" />
-                  <span>{currentSession.preacher}</span>
-                </span>
-              )}
-              {currentSession.notes && currentSession.notes !== "hh" && (
-                <span style={{ fontStyle: "italic", opacity: 0.85 }}>
-                  &ldquo;{currentSession.notes}&rdquo;
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="portal-att-ribbon-right">
-            {/* Compact Mini Stat Chips */}
-            <div className="portal-att-mini-stats">
-              <div className="portal-att-mini-chip total">
-                <div className="portal-att-mini-chip-lbl">Total</div>
-                <div className="portal-att-mini-chip-val">{totalAttendance}</div>
-              </div>
-              <div className="portal-att-mini-chip">
-                <div className="portal-att-mini-chip-lbl">Manual</div>
-                <div className="portal-att-mini-chip-val" style={{ color: "#059669" }}>
-                  {manualCount}
-                </div>
-              </div>
-              <div className="portal-att-mini-chip">
-                <div className="portal-att-mini-chip-lbl">QR Scans</div>
-                <div className="portal-att-mini-chip-val" style={{ color: "#2563eb" }}>
-                  {qrCount}
-                </div>
-              </div>
-              <div className="portal-att-mini-chip">
-                <div className="portal-att-mini-chip-lbl">Headcount</div>
-                <div className="portal-att-mini-chip-val" style={{ color: "var(--bl)" }}>
-                  {headcountTotal}
-                </div>
-              </div>
-              <div className="portal-att-mini-chip">
-                <div className="portal-att-mini-chip-lbl">Visitors</div>
-                <div className="portal-att-mini-chip-val" style={{ color: "var(--rd)" }}>
-                  {visitorCount}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
+      {!currentSession && (
         <div className="portal-cd portal-emp" style={{ padding: "24px 16px", marginBottom: 16 }}>
           <h3>No attendance session found for {selectedCategory}</h3>
           <p>Create a new attendance session for this service category to start tracking.</p>
@@ -4990,7 +4942,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
               )}
 
               {/* =========================================================
-                  TAB: LIVE HEADCOUNT COUNTER FOR USHERS
+                  TAB: LIVE HEADCOUNT COUNTER FOR USHERS (PLAIN & CLEAN)
                   ========================================================= */}
               {activeTab === "live" && (() => {
                 const activeZoneData = headcountZones.find((z: any) => z.zone_name === activeZone) || {
@@ -5008,13 +4960,11 @@ _Prepared by ${churchName || "Church"} Administration._`;
                 const categories: {
                   key: "adult_males" | "adult_females" | "male_children" | "female_children";
                   label: string;
-                  hint: string;
-                  accent: string;
                 }[] = [
-                  { key: "adult_males", label: "Adult Males", hint: "Men in attendance", accent: "#2563eb" },
-                  { key: "adult_females", label: "Adult Females", hint: "Women in attendance", accent: "#6d2a3c" },
-                  { key: "male_children", label: "Male Children", hint: "Boys / Junior church", accent: "#059669" },
-                  { key: "female_children", label: "Female Children", hint: "Girls / Junior church", accent: "#b8862d" },
+                  { key: "adult_males", label: "Adult Males" },
+                  { key: "adult_females", label: "Adult Females" },
+                  { key: "male_children", label: "Male Children" },
+                  { key: "female_children", label: "Female Children" },
                 ];
                 const availableZones = Array.from(
                   new Set([
@@ -5026,49 +4976,88 @@ _Prepared by ${churchName || "Church"} Administration._`;
 
                 return (
                   <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {/* Hero Grand Total Card */}
-                    <div
-                      className="portal-cd"
-                      style={{
-                        padding: "20px",
-                        background: "linear-gradient(135deg, rgba(109, 42, 60, 0.06), rgba(184, 134, 45, 0.08))",
-                        border: "1px solid rgba(109, 42, 60, 0.2)",
-                      }}
-                    >
+                    {/* Plain Summary + Zone Picker + Finalise Bar */}
+                    <div className="portal-cd" style={{ padding: "18px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
                         <div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, color: "var(--mu)" }}>
+                              Total Attendance
+                            </span>
                             <span className={`portal-pill ${headcountFinalized ? "ok" : "go"}`}>
-                              {headcountFinalized ? "Finalised Attendance" : "Live Counting Active"}
-                            </span>
-                            <span style={{ fontSize: 12, color: "var(--mu)", fontWeight: 600 }}>
-                              Zone: <strong style={{ color: "var(--tx)" }}>{activeZone}</strong> ({activeZoneTotal})
+                              {headcountFinalized ? "Finalised" : "Live"}
                             </span>
                           </div>
-                          <div style={{ fontSize: 12.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.6, color: "var(--mu)" }}>
-                            Total Service Attendance (All Zones Combined)
-                          </div>
-                          <div style={{ fontSize: 44, fontWeight: 800, lineHeight: 1.05, color: "var(--tx)", fontFamily: "serif", marginTop: 4 }}>
+                          <div style={{ fontSize: 38, fontWeight: 800, lineHeight: 1.05, color: "var(--tx)" }}>
                             {headcountTotal.toLocaleString("en-NG")}
                           </div>
                           {headcountFinalizedAt && (
-                            <div style={{ fontSize: 12, color: "#059669", fontWeight: 600, marginTop: 6 }}>
-                              Finalised on {new Date(headcountFinalizedAt).toLocaleString()}
+                            <div style={{ fontSize: 12, color: "var(--mu)", marginTop: 4 }}>
+                              Finalised {new Date(headcountFinalizedAt).toLocaleString()}
                             </div>
                           )}
                         </div>
 
-                        <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
+                        <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
+                          <div>
+                            <label style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--mu)", marginBottom: 4 }}>
+                              Counting Zone ({activeZoneTotal})
+                            </label>
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <select
+                                value={activeZone}
+                                onChange={(e) => setActiveZone(e.target.value)}
+                                style={{ height: 40, minWidth: 170, fontSize: 13 }}
+                              >
+                                {availableZones.map((zone) => (
+                                  <option key={zone} value={zone}>{zone}</option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                placeholder="New zone..."
+                                value={customZoneName}
+                                onChange={(e) => setCustomZoneName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    const cleaned = customZoneName.trim();
+                                    if (cleaned) {
+                                      setActiveZone(cleaned);
+                                      setCustomZoneName("");
+                                    }
+                                  }
+                                }}
+                                style={{ height: 40, width: 120, fontSize: 12.5 }}
+                              />
+                              {customZoneName.trim() && (
+                                <button
+                                  type="button"
+                                  className="portal-btn sm"
+                                  onClick={() => {
+                                    const cleaned = customZoneName.trim();
+                                    if (cleaned) {
+                                      setActiveZone(cleaned);
+                                      setCustomZoneName("");
+                                    }
+                                  }}
+                                >
+                                  Add
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
                           {!headcountFinalized ? (
                             <button
                               type="button"
                               disabled={headcountBusy}
                               onClick={() => handleFinalizeHeadcount("finalize")}
                               className="portal-btn p"
-                              style={{ minWidth: 210, justifyContent: "center", height: 44 }}
+                              style={{ height: 40 }}
                             >
                               <SvgIcon name="check" />
-                              <span>{headcountBusy ? "Saving..." : "Save & Finalise Attendance"}</span>
+                              <span>{headcountBusy ? "Saving..." : "Save & Finalise"}</span>
                             </button>
                           ) : (
                             canReopenHeadcount && (
@@ -5077,66 +5066,18 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                 disabled={headcountBusy}
                                 onClick={() => handleFinalizeHeadcount("reopen")}
                                 className="portal-btn"
-                                style={{ minWidth: 210, justifyContent: "center", height: 42 }}
+                                style={{ height: 40 }}
                               >
                                 <SvgIcon name="edit" />
-                                <span>{headcountBusy ? "Reopening..." : "Reopen Headcount"}</span>
+                                <span>{headcountBusy ? "Reopening..." : "Reopen"}</span>
                               </button>
                             )
                           )}
-                          <span style={{ fontSize: 11.5, color: "var(--mu)", textAlign: "right" }}>
-                            Auto-syncs every 4 seconds across authorised ushers
-                          </span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Counting Zone / Entrance Bar (Prevents Duplicate Usher Counting) */}
-                    <div className="portal-cd" style={{ padding: "14px 16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 10 }}>
-                        <div style={{ flex: 1, minWidth: 220 }}>
-                          <label style={{ display: "block", fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, color: "var(--mu)", marginBottom: 6 }}>
-                            Assigned Counting Zone / Entrance
-                          </label>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            {availableZones.map((zone) => (
-                              <button
-                                key={zone}
-                                type="button"
-                                onClick={() => setActiveZone(zone)}
-                                className={`portal-btn sm ${activeZone === zone ? "p" : ""}`}
-                              >
-                                {zone}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                          <input
-                            type="text"
-                            placeholder="Add zone (e.g. Choir Stand)"
-                            value={customZoneName}
-                            onChange={(e) => setCustomZoneName(e.target.value)}
-                            style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--bd)", fontSize: 12.5, minWidth: 180 }}
-                          />
-                          <button
-                            type="button"
-                            className="portal-btn sm"
-                            onClick={() => {
-                              const cleaned = customZoneName.trim();
-                              if (!cleaned) return;
-                              setActiveZone(cleaned);
-                              setCustomZoneName("");
-                            }}
-                          >
-                            Switch Zone
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 4 Large Touch-Friendly Category Counters */}
+                    {/* 4 Plain, Clean Category Counters */}
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
                       {categories.map((cat) => {
                         const zoneVal = Number(activeZoneData[cat.key] || 0);
@@ -5149,18 +5090,12 @@ _Prepared by ${churchName || "Church"} Administration._`;
                               padding: "16px",
                               display: "flex",
                               flexDirection: "column",
-                              gap: 10,
-                              borderTop: `3px solid ${cat.accent}`,
+                              gap: 12,
                             }}
                           >
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                              <div>
-                                <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--tx)" }}>{cat.label}</div>
-                                <div style={{ fontSize: 11.5, color: "var(--mu)" }}>{cat.hint}</div>
-                              </div>
-                              <span style={{ fontSize: 11, fontWeight: 700, color: cat.accent, background: "rgba(0,0,0,0.04)", padding: "2px 8px", borderRadius: 99 }}>
-                                All zones: {totalVal}
-                              </span>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <strong style={{ fontSize: 14.5, color: "var(--tx)" }}>{cat.label}</strong>
+                              <span style={{ fontSize: 12, color: "var(--mu)" }}>Total: {totalVal}</span>
                             </div>
 
                             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -5169,7 +5104,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                 disabled={headcountFinalized || zoneVal <= 0}
                                 onClick={() => applyHeadcountDelta(cat.key, -1)}
                                 className="portal-btn"
-                                style={{ width: 48, height: 48, justifyContent: "center", fontSize: 22, fontWeight: 700, padding: 0 }}
+                                style={{ width: 44, height: 44, justifyContent: "center", fontSize: 20, fontWeight: 700, padding: 0, flexShrink: 0 }}
                                 aria-label={`Decrease ${cat.label}`}
                               >
                                 −
@@ -5188,9 +5123,9 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                 style={{
                                   flex: 1,
                                   textAlign: "center",
-                                  fontSize: 24,
-                                  fontWeight: 800,
-                                  height: 48,
+                                  fontSize: 22,
+                                  fontWeight: 700,
+                                  height: 44,
                                   borderRadius: 10,
                                   border: "1px solid var(--bd)",
                                   color: "var(--tx)",
@@ -5204,74 +5139,44 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                 disabled={headcountFinalized}
                                 onClick={() => applyHeadcountDelta(cat.key, 1)}
                                 className="portal-btn p"
-                                style={{ width: 48, height: 48, justifyContent: "center", fontSize: 22, fontWeight: 700, padding: 0 }}
+                                style={{ width: 44, height: 44, justifyContent: "center", fontSize: 20, fontWeight: 700, padding: 0, flexShrink: 0 }}
                                 aria-label={`Increase ${cat.label}`}
                               >
                                 +
                               </button>
                             </div>
-
-                            {!headcountFinalized && (
-                              <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
-                                {[5, 10].map((step) => (
-                                  <button
-                                    key={step}
-                                    type="button"
-                                    onClick={() => applyHeadcountDelta(cat.key, step)}
-                                    style={{
-                                      fontSize: 11.5,
-                                      fontWeight: 700,
-                                      padding: "3px 10px",
-                                      borderRadius: 99,
-                                      border: "1px solid var(--bd)",
-                                      background: "rgba(255,255,255,0.8)",
-                                      cursor: "pointer",
-                                      color: "var(--tx)",
-                                    }}
-                                  >
-                                    +{step}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         );
                       })}
                     </div>
 
-                    {/* Save Initial Count / Multi-Usher Zones Summary */}
-                    <div className="portal-cd" style={{ padding: "14px 16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-                        <div>
-                          <h4 style={{ margin: 0, fontSize: 14 }}>Zone-by-Zone Usher Breakdown</h4>
-                          <small style={{ color: "var(--mu)" }}>
-                            Each entrance or usher updates its own zone concurrently without overwriting other ushers.
-                          </small>
+                    {/* Multi-Usher Zones Summary (clean, compact) */}
+                    {headcountZones.length > 0 && (
+                      <div className="portal-cd" style={{ padding: "14px 16px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                          <strong style={{ fontSize: 13.5 }}>Zone Breakdown</strong>
+                          {!headcountFinalized && (
+                            <button
+                              type="button"
+                              disabled={headcountBusy}
+                              onClick={() => applyManualZoneCount()}
+                              className="portal-btn sm"
+                            >
+                              Save Manual Count
+                            </button>
+                          )}
                         </div>
-                        {!headcountFinalized && (
-                          <button
-                            type="button"
-                            disabled={headcountBusy}
-                            onClick={() => applyManualZoneCount()}
-                            className="portal-btn sm"
-                          >
-                            Save Manual Numbers ({activeZone})
-                          </button>
-                        )}
-                      </div>
-
-                      {headcountZones.length > 0 ? (
                         <div className="portal-tw">
                           <table>
                             <thead>
                               <tr>
-                                <th>Zone / Entrance</th>
+                                <th>Zone</th>
                                 <th>Adult Males</th>
                                 <th>Adult Females</th>
                                 <th>Male Children</th>
                                 <th>Female Children</th>
-                                <th>Zone Total</th>
-                                <th>Last Updated By</th>
+                                <th>Total</th>
+                                <th>Usher</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -5296,12 +5201,8 @@ _Prepared by ${churchName || "Church"} Administration._`;
                             </tbody>
                           </table>
                         </div>
-                      ) : (
-                        <p style={{ margin: 0, fontSize: 12.5, color: "var(--mu)" }}>
-                          Tap +1 or enter your initial count above to start recording live headcounts for {activeZone}.
-                        </p>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -7708,8 +7609,18 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               </div>
 
               {Object.keys(PREF_LABELS).map((k) => (
-                <div key={k} className="portal-li" style={{ padding: "12px 14px" }}>
-                  <div style={{ flex: 1, minWidth: 0, paddingRight: 14 }}>
+                <div
+                  key={k}
+                  className="portal-li"
+                  style={{
+                    padding: "12px 6px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 16,
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <strong style={{ fontSize: 13.5, display: "block", color: "var(--tx)" }}>
                       {PREF_LABELS[k].title}
                     </strong>
@@ -7719,6 +7630,8 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                   </div>
                   <button
                     type="button"
+                    role="switch"
+                    aria-checked={Boolean((notifPrefs as any)[k])}
                     className={`portal-sw ${(notifPrefs as any)[k] ? "on" : ""}`}
                     onClick={() => onTogglePref(k)}
                     aria-label={PREF_LABELS[k].title}

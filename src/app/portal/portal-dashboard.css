@@ -1983,27 +1983,32 @@
 .portal-sw {
   position: relative;
   width: 44px;
-  height: 25px;
+  min-width: 44px;
+  height: 24px;
+  min-height: 24px !important;
+  max-height: 24px;
   border-radius: 99px;
   background: var(--bd);
   border: 0;
   padding: 0;
   cursor: pointer;
-  transition: background 0.25s;
-  flex: none;
+  transition: background 0.2s ease;
+  flex: 0 0 44px;
+  align-self: center;
+  display: inline-block;
 }
 
 .portal-sw:after {
   content: "";
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 19px;
-  height: 19px;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: transform 0.25s;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.2s ease;
 }
 
 .portal-sw.on {
@@ -2011,7 +2016,7 @@
 }
 
 .portal-sw.on:after {
-  transform: translateX(19px);
+  transform: translateX(20px);
 }
 
 .portal-tabs {
@@ -5512,7 +5517,7 @@
 
 /* Touch targets: all tappable elements ≥44px on mobile */
 @media (max-width: 900px) {
-  .portal-root button:not(.portal-nav button):not(.portal-out):not(.portal-tabs button):not(.portal-att-nav-btn) {
+  .portal-root button:not(.portal-nav button):not(.portal-out):not(.portal-tabs button):not(.portal-att-nav-btn):not(.portal-sw) {
     min-height: 36px;
   }
   .portal-ic { min-width: 40px; min-height: 40px; }

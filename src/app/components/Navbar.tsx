@@ -51,10 +51,14 @@ export default function Navbar() {
     pathname === "/checkout" ||
     pathname === "/onboarding" ||
     pathname === "/church-memory" ||
+    pathname === "/terms" ||
+    pathname === "/privacy" ||
     pathname?.startsWith("/portal") ||
     pathname?.startsWith("/checkout") ||
     pathname?.startsWith("/onboarding") ||
-    pathname?.startsWith("/church-memory")
+    pathname?.startsWith("/church-memory") ||
+    pathname?.startsWith("/terms") ||
+    pathname?.startsWith("/privacy")
   ) {
     return null;
   }

@@ -1295,6 +1295,41 @@ export default function ReddoxPortalDashboard() {
 
   const unreadNotifs = notifications.filter((n) => n.u).length;
 
+  const refreshNotifications = async () => {
+    if (!allowedViews.includes("notifications")) return;
+    try {
+      const res = await fetch("/api/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!json?.success || !Array.isArray(json.records)) return;
+      setNotifications(
+        json.records.map((notification: any) => ({
+          id: notification.id,
+          t: notification.title,
+          w: notification.created_at
+            ? new Date(notification.created_at).toLocaleString("en-NG", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : "Just now",
+          u: notification.is_read === false,
+          body: notification.message,
+          type: notification.notification_type,
+        }))
+      );
+    } catch {
+      // ignore polling errors
+    }
+  };
+
+  useEffect(() => {
+    if (authLoading || pendingInvite || !allowedViews.includes("notifications")) return;
+    const notifTimer = window.setInterval(() => {
+      void refreshNotifications();
+    }, 15000);
+    return () => window.clearInterval(notifTimer);
+  }, [authLoading, pendingInvite, allowedViews]);
+
   const getMemberName = (id: string | number | null | undefined) => {
     if (!id) return "General / Unlisted";
     const found = members.find((m) => String(m.id) === String(id));
@@ -1619,17 +1654,26 @@ export default function ReddoxPortalDashboard() {
               <div className="portal-ddw">
                 <button
                   className="portal-ic"
-                  aria-label="Notifications"
-                  onClick={() =>
-                    setActiveDropdown(activeDropdown === "notifs" ? "" : "notifs")
-                  }
+                  aria-label={`Notifications (${unreadNotifs} unread)`}
+                  onClick={() => {
+                    const opening = activeDropdown !== "notifs";
+                    setActiveDropdown(opening ? "notifs" : "");
+                    if (opening) void refreshNotifications();
+                  }}
                 >
                   <SvgIcon name="bell" />
-                  {unreadNotifs > 0 && <b />}
+                  {unreadNotifs > 0 && <b>{unreadNotifs > 99 ? "99+" : unreadNotifs}</b>}
                 </button>
                 {activeDropdown === "notifs" && (
                   <div className="portal-dd">
-                    <h4>Notifications</h4>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 4px 6px" }}>
+                      <h4 style={{ margin: 0 }}>Notifications</h4>
+                      {unreadNotifs > 0 && (
+                        <span className="portal-pill go" style={{ fontSize: 10.5 }}>
+                          {unreadNotifs} unread
+                        </span>
+                      )}
+                    </div>
                     {notifications.slice(0, 4).map((item) => (
                       <button
                         key={item.id}
@@ -1726,7 +1770,9 @@ export default function ReddoxPortalDashboard() {
                         }}
                       >
                         <SvgIcon name="bell" />
-                        <p>Notifications</p>
+                        <p>
+                          Notifications{unreadNotifs > 0 ? ` (${unreadNotifs})` : ""}
+                        </p>
                       </button>
                     )}
                     <button onClick={handleSignOut} className="portal-dd-danger">
@@ -1854,6 +1900,21 @@ export default function ReddoxPortalDashboard() {
                       };
                     })
                   );
+                  if (!isPresent) {
+                    const mObj = members.find((m: any) => String(m.id) === String(memberId));
+                    setNotifications((prev) => [
+                      {
+                        id: Date.now(),
+                        t: `Attendance check-in (MANUAL): ${mObj?.n || "Member"}`,
+                        body: `${mObj?.n || "Church member"} was marked present for the service.`,
+                        type: "attendance",
+                        w: "Just now",
+                        u: true,
+                      },
+                      ...prev,
+                    ]);
+                    void refreshNotifications();
+                  }
                 }}
                 onMarkAllPresent={async () => {
                   if (!currentSessionId) return;
@@ -1873,6 +1934,18 @@ export default function ReddoxPortalDashboard() {
                       s.id === currentSessionId ? { ...s, p: memberIds } : s
                     )
                   );
+                  setNotifications((prev) => [
+                    {
+                      id: Date.now(),
+                      t: `Attendance updated: ${memberIds.length} members marked present`,
+                      body: `${memberIds.length} church member(s) were checked in manually.`,
+                      type: "attendance",
+                      w: "Just now",
+                      u: true,
+                    },
+                    ...prev,
+                  ]);
+                  void refreshNotifications();
                   showToast("All members marked present for this session.");
                 }}
                 onClearAllPresent={async () => {
@@ -1922,6 +1995,18 @@ export default function ReddoxPortalDashboard() {
                       };
                     })
                   );
+                  setNotifications((prev) => [
+                    {
+                      id: Date.now(),
+                      t: `Attendance check-in (QR): ${scan.name}`,
+                      body: `${scan.name} checked in via QR scanner.`,
+                      type: "attendance",
+                      w: "Just now",
+                      u: true,
+                    },
+                    ...prev,
+                  ]);
+                  void refreshNotifications();
                   showToast(`QR Check-in recorded for ${scan.name}`);
                 }}
                 onRemoveQrScan={async (scanId: any) => {
@@ -1993,6 +2078,18 @@ export default function ReddoxPortalDashboard() {
                     },
                     ...prev,
                   ]);
+                  setNotifications((prev) => [
+                    {
+                      id: Date.now(),
+                      t: `New visitor check-in: ${vis.n}`,
+                      body: `${vis.n} checked in as a first-time visitor.`,
+                      type: "visitor",
+                      w: "Just now",
+                      u: true,
+                    },
+                    ...prev,
+                  ]);
+                  void refreshNotifications();
                   showToast(`Visitor ${vis.n} recorded for this service.`);
                 }}
                 onRemoveSessionVisitor={async (visitorId: any) => {
@@ -2300,12 +2397,17 @@ export default function ReddoxPortalDashboard() {
                 }}
                 onToggleRead={async (id: number) => {
                   const target = notifications.find((notification: any) => notification.id === id);
+                  const nextIsRead = Boolean(target?.u);
                   const response = await fetch("/api/notifications", {
                     method: "PATCH",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ id, is_read: target?.u === true }),
+                    body: JSON.stringify({ id, is_read: nextIsRead }),
                   });
-                  if (response.ok) setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, u: false } : n)));
+                  if (response.ok) {
+                    setNotifications((prev) =>
+                      prev.map((n) => (n.id === id ? { ...n, u: !nextIsRead } : n))
+                    );
+                  }
                 }}
                 onDismiss={(id: number) => {
                   setNotifications((prev) => prev.filter((n) => n.id !== id));
@@ -2391,6 +2493,18 @@ export default function ReddoxPortalDashboard() {
                 },
                 ...prev,
               ]);
+              setNotifications((prev) => [
+                {
+                  id: Date.now(),
+                  t: `Imported ${savedRecords.length} church members`,
+                  body: `${savedRecords.length} members were added to the church directory.`,
+                  type: "member",
+                  w: "Just now",
+                  u: true,
+                },
+                ...prev,
+              ]);
+              void refreshNotifications();
               showToast(`${savedRecords.length} members imported to dashboard`);
             } else {
               const response = await fetch("/api/members", {
@@ -2428,6 +2542,18 @@ export default function ReddoxPortalDashboard() {
                 },
                 ...prev,
               ]);
+              setNotifications((prev) => [
+                {
+                  id: Date.now(),
+                  t: `New member registered: ${newMemberOrList.n}`,
+                  body: `${newMemberOrList.n} was added to ${newMemberOrList.d || "General"} department.`,
+                  type: "member",
+                  w: "Just now",
+                  u: true,
+                },
+                ...prev,
+              ]);
+              void refreshNotifications();
               showToast(`${newMemberOrList.n} added to dashboard`);
             }
             setActiveModal(null);
@@ -2515,6 +2641,18 @@ export default function ReddoxPortalDashboard() {
               },
               ...activity,
             ]);
+            setNotifications((prev) => [
+              {
+                id: Date.now(),
+                t: `Giving recorded: ${formatNaira(gift.a)} (${gift.t})`,
+                body: `Recorded for ${mName}.`,
+                type: "giving",
+                w: "Just now",
+                u: true,
+              },
+              ...prev,
+            ]);
+            void refreshNotifications();
             showToast(`Recorded ${formatNaira(gift.a)}`);
             setActiveModal(null);
           }}
@@ -2559,6 +2697,18 @@ export default function ReddoxPortalDashboard() {
               },
               ...expenses,
             ]);
+            setNotifications((prev) => [
+              {
+                id: Date.now(),
+                t: `Expense recorded: ${formatNaira(exp.a)} (${exp.c})`,
+                body: exp.n || exp.t || "Church expense logged.",
+                type: "giving",
+                w: "Just now",
+                u: true,
+              },
+              ...prev,
+            ]);
+            void refreshNotifications();
             showToast("Expense recorded successfully.");
             setActiveModal(null);
           }}
@@ -2604,6 +2754,18 @@ export default function ReddoxPortalDashboard() {
               { t: `${ev.t} created`, w: "Just now", i: getInitials(ev.t) },
               ...activity,
             ]);
+            setNotifications((prev) => [
+              {
+                id: Date.now(),
+                t: `New service/event created: ${ev.t}`,
+                body: `${ev.category || "Church Event"} added to church calendar.`,
+                type: "event",
+                w: "Just now",
+                u: true,
+              },
+              ...prev,
+            ]);
+            void refreshNotifications();
             showToast("Event created successfully.");
             setActiveModal(null);
           }}
@@ -2648,6 +2810,18 @@ export default function ReddoxPortalDashboard() {
               ...sessions,
             ]);
             setCurrentSessionId(id);
+            setNotifications((prev) => [
+              {
+                id: Date.now(),
+                t: `New attendance session: ${sess.n}`,
+                body: `${sess.category || "Worship Service"} session started.`,
+                type: "attendance",
+                w: "Just now",
+                u: true,
+              },
+              ...prev,
+            ]);
+            void refreshNotifications();
             showToast(`New ${sess.category || "service"} attendance session created.`);
             setActiveModal(null);
           }}
@@ -2678,9 +2852,17 @@ export default function ReddoxPortalDashboard() {
             }
             setVisitors([result.record, ...visitors]);
             setNotifications([
-              { id: Date.now(), t: `New visitor recorded: ${vis.n}`, w: "Just now", u: true },
+              {
+                id: Date.now(),
+                t: `New visitor recorded: ${vis.n}`,
+                body: "First-time guest logged and ready for pastoral follow-up.",
+                type: "visitor",
+                w: "Just now",
+                u: true,
+              },
               ...notifications,
             ]);
+            void refreshNotifications();
             setActivity([
               { t: `${vis.n} recorded as a visitor`, w: "Just now", i: getInitials(vis.n) },
               ...activity,
@@ -2737,6 +2919,18 @@ export default function ReddoxPortalDashboard() {
               text: result.record.notes,
               v: "Public",
             }, ...sermons]);
+            setNotifications((prev) => [
+              {
+                id: Date.now(),
+                t: `New sermon added: ${result.record.title}`,
+                body: result.record.preacher ? `Ministered by ${result.record.preacher}.` : "Added to Sermons.",
+                type: "general",
+                w: "Just now",
+                u: true,
+              },
+              ...prev,
+            ]);
+            void refreshNotifications();
             showToast("Sermon details added.");
             setActiveModal(null);
           }}
@@ -7379,26 +7573,34 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       }: any) {
         const [filter, setFilter] = useState<"all" | "unread" | "visitors" | "giving" | "events">("all");
 
-        const getNotifCategory = (text: string): "visitor" | "giving" | "event" | "general" => {
+        const getNotifCategory = (text: string, typeHint?: string): "member" | "attendance" | "visitor" | "giving" | "event" | "general" => {
+          const hint = (typeHint || "").toLowerCase();
+          if (hint === "member") return "member";
+          if (hint === "attendance") return "attendance";
+          if (hint === "visitor") return "visitor";
+          if (hint === "giving") return "giving";
+          if (hint === "event") return "event";
           const t = (text || "").toLowerCase();
+          if (t.includes("member") || t.includes("imported")) return "member";
+          if (t.includes("attendance") || t.includes("check-in") || t.includes("headcount") || t.includes("finalised")) return "attendance";
           if (t.includes("visitor") || t.includes("follow-up") || t.includes("guest")) return "visitor";
-          if (t.includes("gave") || t.includes("tithe") || t.includes("offering") || t.includes("recorded") || t.includes("giving")) return "giving";
+          if (t.includes("gave") || t.includes("tithe") || t.includes("offering") || t.includes("expense") || t.includes("giving")) return "giving";
           if (t.includes("fellowship") || t.includes("service") || t.includes("event") || t.includes("study") || t.includes("vigil")) return "event";
           return "general";
         };
 
         const unreadCount = notifications.filter((n: any) => n.u).length;
-        const visitorCount = notifications.filter((n: any) => getNotifCategory(n.t) === "visitor").length;
-        const givingCount = notifications.filter((n: any) => getNotifCategory(n.t) === "giving").length;
-        const eventCount = notifications.filter((n: any) => getNotifCategory(n.t) === "event").length;
+        const visitorCount = notifications.filter((n: any) => getNotifCategory(n.t, n.type) === "visitor").length;
+        const givingCount = notifications.filter((n: any) => getNotifCategory(n.t, n.type) === "giving").length;
+        const eventCount = notifications.filter((n: any) => ["event", "attendance"].includes(getNotifCategory(n.t, n.type))).length;
         const activeChannelsCount = Object.values(notifPrefs || {}).filter(Boolean).length;
 
         const filteredNotifications = notifications.filter((n: any) => {
           if (filter === "unread") return n.u;
-          const cat = getNotifCategory(n.t);
+          const cat = getNotifCategory(n.t, n.type);
           if (filter === "visitors") return cat === "visitor";
           if (filter === "giving") return cat === "giving";
-          if (filter === "events") return cat === "event";
+          if (filter === "events") return cat === "event" || cat === "attendance";
           return true;
         });
 
@@ -7419,6 +7621,10 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
 
         const getCategoryIcon = (cat: string) => {
           switch (cat) {
+            case "member":
+              return <SvgIcon name="users" />;
+            case "attendance":
+              return <SvgIcon name="check" />;
             case "visitor":
               return <SvgIcon name="uplus" />;
             case "giving":
@@ -7430,27 +7636,37 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
           }
         };
 
-        const getCategoryMeta = (cat: string) => {
+        const getCategoryMeta = (cat: string, customBody?: string) => {
           switch (cat) {
+            case "member":
+              return {
+                label: "Member Directory",
+                body: customBody || "New member added to the church workspace directory.",
+              };
+            case "attendance":
+              return {
+                label: "Attendance",
+                body: customBody || "Service attendance check-in or live headcount update recorded.",
+              };
             case "visitor":
               return {
                 label: "Pastoral Care",
-                body: "First-time guest or visitor update ready for pastoral follow-up.",
+                body: customBody || "First-time guest or visitor update ready for pastoral follow-up.",
               };
             case "giving":
               return {
                 label: "Stewardship",
-                body: "Tithe or offering entry verified and recorded in parish financial ledger.",
+                body: customBody || "Tithe, offering, or expense entry recorded in financial ledger.",
               };
             case "event":
               return {
                 label: "Service & Event",
-                body: "Service preparation and ministry schedule activity update.",
+                body: customBody || "Service preparation and ministry schedule activity update.",
               };
             default:
               return {
                 label: "System",
-                body: `Operational notice for ${churchName} administrators.`,
+                body: customBody || `Operational notice for ${churchName} administrators.`,
               };
           }
         };
@@ -7540,8 +7756,8 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
               {filteredNotifications.length ? (
                 <div className="portal-notif-list">
                   {filteredNotifications.map((n: any) => {
-                    const cat = getNotifCategory(n.t);
-                    const meta = getCategoryMeta(cat);
+                    const cat = getNotifCategory(n.t, n.type);
+                    const meta = getCategoryMeta(cat, n.body);
                     return (
                       <div key={n.id} className={`portal-notif-card ${n.u ? "unread" : ""}`}>
                         <div className={`portal-notif-icon-wrap ${cat}`}>

@@ -313,6 +313,18 @@ export async function POST(request: Request) {
           return NextResponse.json({ success: false, error: attendanceError.message }, { status: 500 });
         }
 
+        try {
+          await db.from("notifications").insert({
+            church_id: churchId,
+            title: `QR check-in: ${memberRecord.full_name}`,
+            message: `${memberRecord.full_name} checked into ${event.title || event.event_type || "Service"} via QR code.`,
+            notification_type: "attendance",
+            is_read: false,
+          });
+        } catch {
+          // non-blocking
+        }
+
         return NextResponse.json({
           success: true,
           record: attendanceRow,
@@ -464,6 +476,19 @@ export async function POST(request: Request) {
       if (insertResult.error) {
         return NextResponse.json({ success: false, error: insertResult.error.message }, { status: 500 });
       }
+
+      try {
+        await context.supabase.from("notifications").insert({
+          church_id: context.churchId,
+          title: `Attendance updated: ${rowsToInsert.length} members marked present`,
+          message: `${rowsToInsert.length} church member(s) were checked in manually.`,
+          notification_type: "attendance",
+          is_read: false,
+        });
+      } catch {
+        // non-blocking
+      }
+
       return NextResponse.json({ success: true, records: insertResult.data || [] });
     }
 
@@ -489,6 +514,36 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
+
+    try {
+      let personName = "Worshipper";
+      if (memberId) {
+        const { data: mRow } = await context.supabase
+          .from("members")
+          .select("full_name")
+          .eq("id", String(memberId))
+          .maybeSingle();
+        if (mRow?.full_name) personName = mRow.full_name;
+      } else if (visitorId) {
+        const { data: vRow } = await context.supabase
+          .from("visitors")
+          .select("full_name")
+          .eq("id", String(visitorId))
+          .maybeSingle();
+        if (vRow?.full_name) personName = vRow.full_name;
+      }
+
+      await context.supabase.from("notifications").insert({
+        church_id: context.churchId,
+        title: `Attendance check-in (${method.toUpperCase()}): ${personName}`,
+        message: `${personName} was marked present for the service.`,
+        notification_type: "attendance",
+        is_read: false,
+      });
+    } catch {
+      // non-blocking
+    }
+
     return NextResponse.json({ success: true, record: data });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Failed to record check-in";

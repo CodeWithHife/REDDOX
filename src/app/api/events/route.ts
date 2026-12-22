@@ -40,6 +40,19 @@ export async function POST(request: Request) {
       .single();
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+
+    try {
+      await context.supabase.from("notifications").insert({
+        church_id: context.churchId,
+        title: `New service/event created: ${title}`,
+        message: `${body.event_type || body.category || "Church Event"} scheduled${body.event_date || body.date ? ` for ${body.event_date || body.date}` : ""}.`,
+        notification_type: "event",
+        is_read: false,
+      });
+    } catch {
+      // non-blocking
+    }
+
     return NextResponse.json({ success: true, record: data });
   } catch (error) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Invalid request" }, { status: 400 });

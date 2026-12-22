@@ -72,6 +72,26 @@ export async function POST(request: Request) {
       .single();
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+
+    try {
+      const formattedAmt = `₦${Math.round(amount).toLocaleString("en-NG")}`;
+      const isExpense = body.transaction_type === "expense";
+      const memberLabel = (data as any)?.members?.full_name;
+      await context.supabase.from("notifications").insert({
+        church_id: context.churchId,
+        title: isExpense
+          ? `Expense recorded: ${formattedAmt} (${body.category || "General"})`
+          : `Giving recorded: ${formattedAmt} (${body.category || "Offering"})`,
+        message: memberLabel
+          ? `Recorded for ${memberLabel} via ${body.payment_method || "Transfer"}.`
+          : `Recorded via ${body.payment_method || "Transfer"}.`,
+        notification_type: "giving",
+        is_read: false,
+      });
+    } catch {
+      // non-blocking
+    }
+
     return NextResponse.json({ success: true, record: data });
   } catch (error) {
     return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Invalid request" }, { status: 400 });

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
+import {
+  checkModuleAccess,
+  createChurchNotification,
+  getChurchContext,
+} from "@/lib/supabaseChurchContext";
 
 export async function GET(request: Request) {
   const context = await getChurchContext();
@@ -48,17 +52,12 @@ export async function POST(request: Request) {
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
-    try {
-      await context.supabase.from("notifications").insert({
-        church_id: context.churchId,
-        title: `New sermon added: ${title}`,
-        message: body.preacher ? `Ministered by ${body.preacher}.` : "Published to Sermons & Media archive.",
-        notification_type: "general",
-        is_read: false,
-      });
-    } catch {
-      // non-blocking
-    }
+    await createChurchNotification(context.supabase, {
+      churchId: context.churchId!,
+      title: `New sermon added: ${title}`,
+      message: body.preacher ? `Ministered by ${body.preacher}.` : "Published to Sermons & Media archive.",
+      notificationType: "general",
+    });
 
     return NextResponse.json({ success: true, record: data });
   } catch (error) {

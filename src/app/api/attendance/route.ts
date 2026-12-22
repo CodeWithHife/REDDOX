@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
+import {
+  checkModuleAccess,
+  createChurchNotification,
+  getChurchContext,
+} from "@/lib/supabaseChurchContext";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -313,17 +317,12 @@ export async function POST(request: Request) {
           return NextResponse.json({ success: false, error: attendanceError.message }, { status: 500 });
         }
 
-        try {
-          await db.from("notifications").insert({
-            church_id: churchId,
-            title: `QR check-in: ${memberRecord.full_name}`,
-            message: `${memberRecord.full_name} checked into ${event.title || event.event_type || "Service"} via QR code.`,
-            notification_type: "attendance",
-            is_read: false,
-          });
-        } catch {
-          // non-blocking
-        }
+        await createChurchNotification(db, {
+          churchId,
+          title: `QR check-in: ${memberRecord.full_name}`,
+          message: `${memberRecord.full_name} checked into ${event.title || event.event_type || "Service"} via QR code.`,
+          notificationType: "attendance",
+        });
 
         return NextResponse.json({
           success: true,
@@ -401,12 +400,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: attendanceError.message }, { status: 500 });
       }
 
-      await db.from("notifications").insert({
-        church_id: churchId,
+      await createChurchNotification(db, {
+        churchId,
         title: `Live QR check-in visitor: ${visName}`,
         message: `Checked in at ${event.title || "Service"} (${visPhone}).`,
-        notification_type: "visitor",
-        is_read: false,
+        notificationType: "visitor",
       });
 
       return NextResponse.json({
@@ -477,17 +475,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: insertResult.error.message }, { status: 500 });
       }
 
-      try {
-        await context.supabase.from("notifications").insert({
-          church_id: context.churchId,
-          title: `Attendance updated: ${rowsToInsert.length} members marked present`,
-          message: `${rowsToInsert.length} church member(s) were checked in manually.`,
-          notification_type: "attendance",
-          is_read: false,
-        });
-      } catch {
-        // non-blocking
-      }
+      await createChurchNotification(context.supabase, {
+        churchId: context.churchId!,
+        title: `Attendance updated: ${rowsToInsert.length} members marked present`,
+        message: `${rowsToInsert.length} church member(s) were checked in manually.`,
+        notificationType: "attendance",
+      });
 
       return NextResponse.json({ success: true, records: insertResult.data || [] });
     }
@@ -533,12 +526,11 @@ export async function POST(request: Request) {
         if (vRow?.full_name) personName = vRow.full_name;
       }
 
-      await context.supabase.from("notifications").insert({
-        church_id: context.churchId,
+      await createChurchNotification(context.supabase, {
+        churchId: context.churchId!,
         title: `Attendance check-in (${method.toUpperCase()}): ${personName}`,
         message: `${personName} was marked present for the service.`,
-        notification_type: "attendance",
-        is_read: false,
+        notificationType: "attendance",
       });
     } catch {
       // non-blocking

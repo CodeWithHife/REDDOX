@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
+import {
+  checkModuleAccess,
+  createChurchNotification,
+  getChurchContext,
+} from "@/lib/supabaseChurchContext";
 
 function extractDobFromNotes(notes?: string | null): { dob: string | null; cleanNotes: string } {
   const raw = String(notes || "");
@@ -131,12 +135,11 @@ export async function POST(request: Request) {
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
-    await context.supabase.from("notifications").insert({
-      church_id: context.churchId,
+    await createChurchNotification(context.supabase, {
+      churchId: context.churchId!,
       title: `New visitor: ${fullName}`,
       message: "A new first-time visitor was added and needs pastoral follow-up.",
-      notification_type: "visitor",
-      is_read: false,
+      notificationType: "visitor",
     });
 
     return NextResponse.json({ success: true, record: mapVisitor(data) });

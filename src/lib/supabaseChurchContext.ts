@@ -1,7 +1,57 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient } from "@/utils/supabase/server";
 import { isAdminRoleName, isLeadershipRoleName, resolveAllowedViews } from "@/lib/rbac";
+
+export function getAdminSupabaseClient() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createAdminClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+export async function createChurchNotification(
+  fallbackDb: any,
+  params: {
+    churchId: string;
+    title: string;
+    message?: string | null;
+    notificationType?: string;
+  }
+) {
+  const db = getAdminSupabaseClient() || fallbackDb;
+  if (!db || !params.churchId || !params.title) return;
+
+  const basePayload = {
+    church_id: params.churchId,
+    title: params.title,
+    message: params.message || null,
+    notification_type: params.notificationType || "general",
+    is_read: false,
+  };
+
+  let { error } = await db.from("notifications").insert(basePayload);
+  if (error) {
+    const retry1 = await db.from("notifications").insert({
+      church_id: params.churchId,
+      title: params.title,
+      message: params.message || null,
+      notification_type: "general",
+      is_read: false,
+    });
+    error = retry1.error;
+  }
+  if (error) {
+    await db.from("notifications").insert({
+      church_id: params.churchId,
+      title: params.title,
+      is_read: false,
+    });
+  }
+}
 
 export interface ChurchProfileRecord {
   id: string;

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
+import {
+  checkModuleAccess,
+  createChurchNotification,
+  getChurchContext,
+} from "@/lib/supabaseChurchContext";
 
 export async function GET(request: Request) {
   const context = await getChurchContext();
@@ -73,24 +77,19 @@ export async function POST(request: Request) {
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
-    try {
-      const formattedAmt = `₦${Math.round(amount).toLocaleString("en-NG")}`;
-      const isExpense = body.transaction_type === "expense";
-      const memberLabel = (data as any)?.members?.full_name;
-      await context.supabase.from("notifications").insert({
-        church_id: context.churchId,
-        title: isExpense
-          ? `Expense recorded: ${formattedAmt} (${body.category || "General"})`
-          : `Giving recorded: ${formattedAmt} (${body.category || "Offering"})`,
-        message: memberLabel
-          ? `Recorded for ${memberLabel} via ${body.payment_method || "Transfer"}.`
-          : `Recorded via ${body.payment_method || "Transfer"}.`,
-        notification_type: "giving",
-        is_read: false,
-      });
-    } catch {
-      // non-blocking
-    }
+    const formattedAmt = `₦${Math.round(amount).toLocaleString("en-NG")}`;
+    const isExpense = body.transaction_type === "expense";
+    const memberLabel = (data as any)?.members?.full_name;
+    await createChurchNotification(context.supabase, {
+      churchId: context.churchId!,
+      title: isExpense
+        ? `Expense recorded: ${formattedAmt} (${body.category || "General"})`
+        : `Giving recorded: ${formattedAmt} (${body.category || "Offering"})`,
+      message: memberLabel
+        ? `Recorded for ${memberLabel} via ${body.payment_method || "Transfer"}.`
+        : `Recorded via ${body.payment_method || "Transfer"}.`,
+      notificationType: "giving",
+    });
 
     return NextResponse.json({ success: true, record: data });
   } catch (error) {

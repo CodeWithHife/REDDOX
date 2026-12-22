@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
+import {
+  checkModuleAccess,
+  createChurchNotification,
+  getChurchContext,
+} from "@/lib/supabaseChurchContext";
 
 export async function GET() {
   const context = await getChurchContext();
@@ -69,17 +73,12 @@ export async function POST(request: Request) {
 
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
-      try {
-        await context.supabase.from("notifications").insert({
-          church_id: context.churchId,
-          title: `Imported ${data?.length || rows.length} church members`,
-          message: `${data?.length || rows.length} members were added to the church directory.`,
-          notification_type: "member",
-          is_read: false,
-        });
-      } catch {
-        // non-blocking
-      }
+      await createChurchNotification(context.supabase, {
+        churchId: context.churchId!,
+        title: `Imported ${data?.length || rows.length} church members`,
+        message: `${data?.length || rows.length} members were added to the church directory.`,
+        notificationType: "member",
+      });
 
       return NextResponse.json({ success: true, records: data || [] });
     }
@@ -106,17 +105,12 @@ export async function POST(request: Request) {
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
-    try {
-      await context.supabase.from("notifications").insert({
-        church_id: context.churchId,
-        title: `New member registered: ${fullName}`,
-        message: `${fullName} was added to ${body.department || body.d || "General"} department.`,
-        notification_type: "member",
-        is_read: false,
-      });
-    } catch {
-      // non-blocking
-    }
+    await createChurchNotification(context.supabase, {
+      churchId: context.churchId!,
+      title: `New member registered: ${fullName}`,
+      message: `${fullName} was added to ${body.department || body.d || "General"} department.`,
+      notificationType: "member",
+    });
 
     return NextResponse.json({ success: true, record: data });
   } catch (error) {

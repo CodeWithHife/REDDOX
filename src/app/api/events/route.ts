@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkModuleAccess, getChurchContext } from "@/lib/supabaseChurchContext";
+import {
+  checkModuleAccess,
+  createChurchNotification,
+  getChurchContext,
+} from "@/lib/supabaseChurchContext";
 
 export async function GET() {
   const context = await getChurchContext();
@@ -41,17 +45,12 @@ export async function POST(request: Request) {
 
     if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
 
-    try {
-      await context.supabase.from("notifications").insert({
-        church_id: context.churchId,
-        title: `New service/event created: ${title}`,
-        message: `${body.event_type || body.category || "Church Event"} scheduled${body.event_date || body.date ? ` for ${body.event_date || body.date}` : ""}.`,
-        notification_type: "event",
-        is_read: false,
-      });
-    } catch {
-      // non-blocking
-    }
+    await createChurchNotification(context.supabase, {
+      churchId: context.churchId!,
+      title: `New service/event created: ${title}`,
+      message: `${body.event_type || body.category || "Church Event"} scheduled${body.event_date || body.date ? ` for ${body.event_date || body.date}` : ""}.`,
+      notificationType: "event",
+    });
 
     return NextResponse.json({ success: true, record: data });
   } catch (error) {

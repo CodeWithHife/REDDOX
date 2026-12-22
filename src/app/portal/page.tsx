@@ -685,12 +685,12 @@ export default function ReddoxPortalDashboard() {
             })));
           }
 
-          if (notificationResult?.ok && notificationJson) {
-            setNotifications((notificationJson.records || []).map((notification: any) => ({
+          if (notificationResult?.ok && Array.isArray(notificationJson?.records)) {
+            setNotifications(notificationJson.records.map((notification: any) => ({
               id: notification.id,
               t: notification.title,
               w: notification.created_at ? new Date(notification.created_at).toLocaleString("en-NG", { hour: "2-digit", minute: "2-digit" }) : "Just now",
-              u: notification.is_read === false,
+              u: notification.is_read !== true,
               body: notification.message,
               type: notification.notification_type,
             })));
@@ -1312,7 +1312,7 @@ export default function ReddoxPortalDashboard() {
                 minute: "2-digit",
               })
             : "Just now",
-          u: notification.is_read === false,
+          u: notification.is_read !== true,
           body: notification.message,
           type: notification.notification_type,
         }))
@@ -1651,9 +1651,11 @@ export default function ReddoxPortalDashboard() {
             {/* Top Right Actions */}
             <div className="portal-tr">
               {/* Notifications Dropdown */}
+              {allowedViews.includes("notifications") && (
               <div className="portal-ddw">
                 <button
-                  className="portal-ic"
+                  type="button"
+                  className="portal-ic portal-notif-trigger"
                   aria-label={`Notifications (${unreadNotifs} unread)`}
                   onClick={() => {
                     const opening = activeDropdown !== "notifs";
@@ -1662,7 +1664,11 @@ export default function ReddoxPortalDashboard() {
                   }}
                 >
                   <SvgIcon name="bell" />
-                  {unreadNotifs > 0 && <b>{unreadNotifs > 99 ? "99+" : unreadNotifs}</b>}
+                  {unreadNotifs > 0 && (
+                    <span className="portal-notif-pill-count">
+                      {unreadNotifs > 99 ? "99+" : unreadNotifs}
+                    </span>
+                  )}
                 </button>
                 {activeDropdown === "notifs" && (
                   <div className="portal-dd">
@@ -1703,6 +1709,7 @@ export default function ReddoxPortalDashboard() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* User Profile Menu */}
               <div className="portal-ddw">
@@ -2409,12 +2416,20 @@ export default function ReddoxPortalDashboard() {
                     );
                   }
                 }}
-                onDismiss={(id: number) => {
+                onDismiss={async (id: string | number) => {
                   setNotifications((prev) => prev.filter((n) => n.id !== id));
+                  if (PORTAL_UUID_RE.test(String(id))) {
+                    await fetch(`/api/notifications?id=${encodeURIComponent(String(id))}`, {
+                      method: "DELETE",
+                    }).catch(() => {});
+                  }
                   showToast("Notification dismissed.");
                 }}
-                onClearAll={() => {
+                onClearAll={async () => {
                   setNotifications([]);
+                  await fetch("/api/notifications?all=true", {
+                    method: "DELETE",
+                  }).catch(() => {});
                   showToast("All notifications cleared.");
                 }}
               />

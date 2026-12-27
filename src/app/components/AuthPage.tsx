@@ -104,13 +104,62 @@ function OtpSixDigitInput({
   );
 }
 
+function getMailClientUrl(email: string): { url: string; label: string } {
+  const domain = (email.split("@")[1] || "").trim().toLowerCase();
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    return { url: "https://mail.google.com/", label: "Open Gmail" };
+  }
+  if (domain.startsWith("yahoo.")) {
+    return { url: "https://mail.yahoo.com/", label: "Open Yahoo Mail" };
+  }
+  if (domain === "outlook.com" || domain === "hotmail.com" || domain === "live.com" || domain === "msn.com") {
+    return { url: "https://outlook.live.com/mail/", label: "Open Outlook" };
+  }
+  if (domain === "icloud.com" || domain === "me.com" || domain === "mac.com") {
+    return { url: "https://www.icloud.com/mail", label: "Open iCloud Mail" };
+  }
+  return { url: "mailto:", label: "Open Mail" };
+}
+
+function getPasswordChecks(p: string) {
+  return [
+    { key: "len", label: "8+ chars", met: p.length >= 8 },
+    { key: "lower", label: "Small letter (a-z)", met: /[a-z]/.test(p) },
+    { key: "upper", label: "Capital letter (A-Z)", met: /[A-Z]/.test(p) },
+    { key: "num", label: "Number (0-9)", met: /\d/.test(p) },
+    { key: "sym", label: "Symbol (!@#$)", met: /[^A-Za-z0-9]/.test(p) },
+  ];
+}
+
+function getPasswordValidationError(p: string): string | null {
+  const missing = getPasswordChecks(p)
+    .filter((c) => !c.met)
+    .map((c) => c.label);
+  if (missing.length === 0) return null;
+  return `Password must include: ${missing.join(", ")}.`;
+}
+
+function PasswordRequirements({ password }: { password: string }) {
+  const checks = getPasswordChecks(password);
+  return (
+    <div className="fs-pw-rules" aria-label="Password requirements">
+      {checks.map((item) => (
+        <span
+          key={item.key}
+          className={`fs-pw-rule ${item.met ? "is-met" : ""}`}
+        >
+          <span aria-hidden="true">{item.met ? "✓" : "○"}</span>
+          <span>{item.label}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function scorePassword(p: string) {
-  let s = 0;
-  if (p.length >= 8) s++;
-  if (/[a-z]/.test(p) && /[A-Z]/.test(p)) s++;
-  if (/\d/.test(p)) s++;
-  if (/[^A-Za-z0-9]/.test(p)) s++;
-  return p.length < 8 ? Math.min(s, 1) : s;
+  const metCount = getPasswordChecks(p).filter((c) => c.met).length;
+  if (p.length < 8) return Math.min(metCount, 1);
+  return Math.min(4, Math.max(1, metCount - 1));
 }
 
 export default function AuthPage() {
@@ -377,8 +426,9 @@ export default function AuthPage() {
     if (!EMAIL_REGEX.test(signupEmail.trim())) {
       errors.email = "Please enter a valid email address.";
     }
-    if (signupPassword.length < 8) {
-      errors.password = "Password must be at least 8 characters.";
+    const signupPwdErr = getPasswordValidationError(signupPassword);
+    if (signupPwdErr) {
+      errors.password = signupPwdErr;
     }
     if (!confirmPassword) {
       errors.confirm = "Please confirm your password.";
@@ -423,6 +473,14 @@ export default function AuthPage() {
         } else {
           setToastMsg(msg);
         }
+        return;
+      }
+
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setIsLoading(false);
+        setSignupErrors({
+          email: "An account with this email already exists. Please sign in instead.",
+        });
         return;
       }
 
@@ -490,11 +548,10 @@ export default function AuthPage() {
     }
   };
 
-  const handleVerifySignupOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!signupVerifyState) return;
+  const verifySignupCode = async (rawCode: string) => {
+    if (!signupVerifyState || isLoading) return;
 
-    const cleanCode = signupOtpCode.replace(/\D/g, "");
+    const cleanCode = rawCode.replace(/\D/g, "");
     if (cleanCode.length !== 6) {
       setSignupOtpError("Please enter the full 6-digit verification code.");
       return;
@@ -551,6 +608,29 @@ export default function AuthPage() {
     } catch {
       setIsLoading(false);
       setSignupOtpError("Network error while verifying your code. Please try again.");
+    }
+  };
+
+  const handleVerifySignupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifySignupCode(signupOtpCode);
+  };
+
+  const handlePasteSignupCode = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      const clean = clip.replace(/\D/g, "").slice(0, 6);
+      if (!clean) {
+        setSignupOtpError("No 6-digit code found in your clipboard. Copy the code from your email and try again.");
+        return;
+      }
+      setSignupOtpCode(clean);
+      setSignupOtpError("");
+      if (clean.length === 6) {
+        void verifySignupCode(clean);
+      }
+    } catch {
+      setSignupOtpError("Tap the first box and paste your 6-digit code directly.");
     }
   };
 
@@ -658,8 +738,9 @@ export default function AuthPage() {
       setRecoveryError("This recovery code has expired after 5 minutes. Please request a new code.");
       return;
     }
-    if (recoveryNewPassword.length < 8) {
-      setRecoveryError("New password must be at least 8 characters.");
+    const recPwdErr = getPasswordValidationError(recoveryNewPassword);
+    if (recPwdErr) {
+      setRecoveryError(recPwdErr);
       return;
     }
     if (recoveryNewPassword !== recoveryConfirmPassword) {
@@ -713,8 +794,9 @@ export default function AuthPage() {
 
   const handleUpdatePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      setUpdatePasswordError("New password must be at least 8 characters.");
+    const updPwdErr = getPasswordValidationError(newPassword);
+    if (updPwdErr) {
+      setUpdatePasswordError(updPwdErr);
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -969,14 +1051,16 @@ export default function AuthPage() {
         {/* Centered Card Form Container */}
         <div className="fs-form-container">
           <div className="fs-form-card">
-          {signupVerifyState ? (
+          {signupVerifyState ? (() => {
+            const mailAction = getMailClientUrl(signupVerifyState.email);
+            return (
             /* ================= 6-DIGIT SIGN-UP VERIFICATION SCREEN ================= */
             <div className="fs-fade-in" key="view-signup-otp">
               <div className="fs-eyebrow">Email Verification</div>
-              <h2 className="fs-form-title">Enter verification code</h2>
+              <h2 className="fs-form-title">Enter 6-digit code</h2>
               <p className="fs-form-subtitle">
-                We sent a 6-digit verification code to{" "}
-                <strong>{signupVerifyState.email}</strong>. Enter it below to activate{" "}
+                Copy the 6-digit verification code sent to{" "}
+                <strong>{signupVerifyState.email}</strong> and paste or enter it below to go straight into onboarding for{" "}
                 <strong>{signupVerifyState.churchName}</strong>.
               </p>
 
@@ -991,13 +1075,26 @@ export default function AuthPage() {
 
               <form onSubmit={handleVerifySignupOtp} noValidate>
                 <div className={`fs-field ${signupOtpError ? "has-error" : ""}`}>
-                  <label htmlFor="fs-signup-otp-0">6-Digit Verification Code</label>
+                  <div className="fs-otp-label-row">
+                    <label htmlFor="fs-signup-otp-0">6-Digit Verification Code</label>
+                    <button
+                      type="button"
+                      className="fs-paste-btn"
+                      onClick={() => void handlePasteSignupCode()}
+                    >
+                      Paste code
+                    </button>
+                  </div>
                   <OtpSixDigitInput
                     idPrefix="fs-signup-otp"
                     value={signupOtpCode}
                     onChange={(next) => {
+                      const prevLen = signupOtpCode.replace(/\D/g, "").length;
                       setSignupOtpCode(next);
                       if (signupOtpError) setSignupOtpError("");
+                      if (next.length === 6 && prevLen < 6) {
+                        void verifySignupCode(next);
+                      }
                     }}
                     hasError={Boolean(signupOtpError)}
                     disabled={isLoading}
@@ -1011,17 +1108,28 @@ export default function AuthPage() {
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className={`fs-btn ${isLoading ? "is-loading" : ""}`}
-                >
-                  <span className="fs-spin" />
-                  <span className="fs-lbl">Verify &amp; Continue</span>
-                  <svg className="fs-arr" viewBox="0 0 24 24">
-                    <path d="M5 12h14M13 6l6 6-6 6" />
-                  </svg>
-                </button>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className={`fs-btn ${isLoading ? "is-loading" : ""}`}
+                  >
+                    <span className="fs-spin" />
+                    <span className="fs-lbl">Verify &amp; Go to Onboarding</span>
+                    <svg className="fs-arr" viewBox="0 0 24 24">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </button>
+
+                  <a
+                    href={mailAction.url}
+                    target={mailAction.url.startsWith("http") ? "_blank" : undefined}
+                    rel={mailAction.url.startsWith("http") ? "noopener noreferrer" : undefined}
+                    className="fs-done-btn-outline"
+                  >
+                    {mailAction.label} &rarr;
+                  </a>
+                </div>
 
                 <div className="fs-otp-actions">
                   <button
@@ -1051,7 +1159,8 @@ export default function AuthPage() {
                 </div>
               </form>
             </div>
-          ) : mode === "signin" ? (
+            );
+          })() : mode === "signin" ? (
             /* ================= SIGN IN VIEW ================= */
             <div className="fs-fade-in" key="view-signin">
               <div className="fs-eyebrow">Church Workspace Access</div>
@@ -1331,12 +1440,13 @@ export default function AuthPage() {
                         <span style={{ fontWeight: 700, color: STRENGTH_COLORS[pwdScore] }}>
                           {STRENGTH_LABELS[pwdScore]}
                         </span>
-                        {pwdScore < 3 && " – mix letters, numbers & symbols for strength"}
+                        {pwdScore < 4 && " – include all requirements below"}
                       </>
                     ) : (
-                      ""
+                      "Use 8+ chars with small letter, capital letter, number & symbol"
                     )}
                   </div>
+                  <PasswordRequirements password={signupPassword} />
                   <div className="fs-error-msg">{signupErrors.password}</div>
                 </div>
 
@@ -1473,7 +1583,7 @@ export default function AuthPage() {
               ) : (
                 <form onSubmit={handleUpdatePasswordSubmit} noValidate>
                   <div className={`fs-field ${updatePasswordError ? "has-error" : ""}`}>
-                    <label htmlFor="fs-np1">New Password (min. 8 characters)</label>
+                    <label htmlFor="fs-np1">New Password</label>
                     <div className="fs-input-box">
                       <input
                         id="fs-np1"
@@ -1487,6 +1597,7 @@ export default function AuthPage() {
                         }}
                       />
                     </div>
+                    <PasswordRequirements password={newPassword} />
                   </div>
                   <div className={`fs-field ${updatePasswordError ? "has-error" : ""}`}>
                     <label htmlFor="fs-np2">Confirm New Password</label>
@@ -1561,7 +1672,29 @@ export default function AuthPage() {
                   </div>
 
                   <div className={`fs-field ${recoveryError ? "has-error" : ""}`}>
-                    <label htmlFor="fs-rec-otp-0">6-Digit Recovery Code</label>
+                    <div className="fs-otp-label-row">
+                      <label htmlFor="fs-rec-otp-0">6-Digit Recovery Code</label>
+                      <button
+                        type="button"
+                        className="fs-paste-btn"
+                        onClick={async () => {
+                          try {
+                            const clip = await navigator.clipboard.readText();
+                            const clean = clip.replace(/\D/g, "").slice(0, 6);
+                            if (clean) {
+                              setRecoveryCode(clean);
+                              setRecoveryError("");
+                            } else {
+                              setRecoveryError("No 6-digit code found in your clipboard.");
+                            }
+                          } catch {
+                            setRecoveryError("Tap the first box and paste your 6-digit code.");
+                          }
+                        }}
+                      >
+                        Paste code
+                      </button>
+                    </div>
                     <OtpSixDigitInput
                       idPrefix="fs-rec-otp"
                       value={recoveryCode}
@@ -1575,7 +1708,7 @@ export default function AuthPage() {
                   </div>
 
                   <div className={`fs-field ${recoveryError ? "has-error" : ""}`}>
-                    <label htmlFor="fs-rec-np1">New Password (min. 8 characters)</label>
+                    <label htmlFor="fs-rec-np1">New Password</label>
                     <div className="fs-input-box">
                       <input
                         id="fs-rec-np1"
@@ -1611,6 +1744,7 @@ export default function AuthPage() {
                         )}
                       </button>
                     </div>
+                    <PasswordRequirements password={recoveryNewPassword} />
                   </div>
 
                   <div className={`fs-field ${recoveryError ? "has-error" : ""}`}>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -9,24 +9,99 @@ import { createClient } from "@/utils/supabase/client";
 import "../auth.css";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const OTP_EXPIRY_SECONDS = 5 * 60;
+const RESEND_COOLDOWN_SECONDS = 60;
 const STRENGTH_LABELS = ["Too short", "Weak", "Fair", "Good", "Strong"];
 const STRENGTH_COLORS = ["#b3261e", "#b3261e", "#d9902f", "#b8862d", "#6d2a3c"];
 
-function getMailClientUrl(email: string): { url: string; label: string } {
-  const domain = (email.split("@")[1] || "").trim().toLowerCase();
-  if (domain === "gmail.com" || domain === "googlemail.com") {
-    return { url: "https://mail.google.com/", label: "Go to Gmail" };
-  }
-  if (domain.startsWith("yahoo.")) {
-    return { url: "https://mail.yahoo.com/", label: "Go to Yahoo Mail" };
-  }
-  if (domain === "outlook.com" || domain === "hotmail.com" || domain === "live.com" || domain === "msn.com") {
-    return { url: "https://outlook.live.com/mail/", label: "Go to Outlook Mail" };
-  }
-  if (domain === "icloud.com" || domain === "me.com" || domain === "mac.com") {
-    return { url: "https://www.icloud.com/mail", label: "Go to iCloud Mail" };
-  }
-  return { url: "mailto:", label: "Go to Mail" };
+function formatCountdown(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function OtpSixDigitInput({
+  value,
+  onChange,
+  hasError,
+  disabled,
+  idPrefix,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  hasError?: boolean;
+  disabled?: boolean;
+  idPrefix: string;
+}) {
+  const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const digits = Array.from({ length: 6 }, (_, i) => value[i] || "");
+
+  const updateDigit = (index: number, raw: string) => {
+    const cleaned = raw.replace(/\D/g, "");
+    if (!cleaned) {
+      const next = digits.map((d, i) => (i === index ? "" : d)).join("");
+      onChange(next);
+      return;
+    }
+
+    if (cleaned.length > 1) {
+      const pasted = cleaned.slice(0, 6);
+      onChange(pasted);
+      const focusIdx = Math.min(pasted.length - 1, 5);
+      inputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    const nextDigits = [...digits];
+    nextDigits[index] = cleaned;
+    onChange(nextDigits.join(""));
+    if (index < 5) {
+      inputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  return (
+    <div className="fs-otp-grid" role="group" aria-label="6-digit verification code">
+      {digits.map((digit, idx) => (
+        <input
+          key={idx}
+          ref={(el) => {
+            inputRefs.current[idx] = el;
+          }}
+          id={`${idPrefix}-${idx}`}
+          type="text"
+          inputMode="numeric"
+          autoComplete={idx === 0 ? "one-time-code" : "off"}
+          maxLength={6}
+          disabled={disabled}
+          value={digit}
+          className={`fs-otp-cell ${hasError ? "has-error" : ""}`}
+          aria-label={`Digit ${idx + 1} of 6`}
+          onChange={(e) => updateDigit(idx, e.target.value)}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+            if (!text) return;
+            e.preventDefault();
+            onChange(text);
+            const focusIdx = Math.min(text.length - 1, 5);
+            inputRefs.current[focusIdx]?.focus();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Backspace" && !digits[idx] && idx > 0) {
+              inputRefs.current[idx - 1]?.focus();
+            } else if (e.key === "ArrowLeft" && idx > 0) {
+              e.preventDefault();
+              inputRefs.current[idx - 1]?.focus();
+            } else if (e.key === "ArrowRight" && idx < 5) {
+              e.preventDefault();
+              inputRefs.current[idx + 1]?.focus();
+            }
+          }}
+        />
+      ))}
+    </div>
+  );
 }
 
 function scorePassword(p: string) {
@@ -70,10 +145,17 @@ export default function AuthPage() {
     terms?: string;
   }>({});
 
-  // Forgot Password State
+  // Forgot Password / 6-Digit Recovery Code State
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotError, setForgotError] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState("");
+  const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState("");
+  const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveryExpiresIn, setRecoveryExpiresIn] = useState(0);
+  const [recoveryCooldown, setRecoveryCooldown] = useState(0);
 
   // Update Password (Recovery Completion) State
   const [newPassword, setNewPassword] = useState("");
@@ -81,16 +163,40 @@ export default function AuthPage() {
   const [updatePasswordError, setUpdatePasswordError] = useState("");
   const [passwordUpdated, setPasswordUpdated] = useState(false);
 
-  // Status & Completion State (no portal redirect)
+  // Sign-Up 6-Digit Email Verification State
   const [isLoading, setIsLoading] = useState(false);
-  const [doneState, setDoneState] = useState<{
-    title: string;
-    subtitle: string;
-    accountName: string;
+  const [signupVerifyState, setSignupVerifyState] = useState<{
+    email: string;
+    churchName: string;
   } | null>(null);
-  const [doneEmail, setDoneEmail] = useState("");
+  const [signupOtpCode, setSignupOtpCode] = useState("");
+  const [signupOtpError, setSignupOtpError] = useState("");
+  const [signupOtpExpiresIn, setSignupOtpExpiresIn] = useState(0);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [resendBusy, setResendBusy] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
+  const [unconfirmedSigninEmail, setUnconfirmedSigninEmail] = useState<string | null>(null);
+
+  // Live 1-second countdown for 5-minute OTP expiration and resend cooldowns
+  useEffect(() => {
+    if (
+      signupOtpExpiresIn <= 0 &&
+      resendCooldown <= 0 &&
+      recoveryExpiresIn <= 0 &&
+      recoveryCooldown <= 0
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setSignupOtpExpiresIn((s) => (s > 0 ? s - 1 : 0));
+      setResendCooldown((s) => (s > 0 ? s - 1 : 0));
+      setRecoveryExpiresIn((s) => (s > 0 ? s - 1 : 0));
+      setRecoveryCooldown((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [signupOtpExpiresIn, resendCooldown, recoveryExpiresIn, recoveryCooldown]);
 
   // Sync mode with URL hash or query params
   useEffect(() => {
@@ -151,11 +257,21 @@ export default function AuthPage() {
     setSignupErrors({});
     setForgotError("");
     setForgotSent(false);
+    setRecoveryCode("");
+    setRecoveryNewPassword("");
+    setRecoveryConfirmPassword("");
+    setRecoveryError("");
+    setRecoveryExpiresIn(0);
+    setRecoveryCooldown(0);
     setUpdatePasswordError("");
     setPasswordUpdated(false);
-    setDoneState(null);
-    setDoneEmail("");
+    setSignupVerifyState(null);
+    setSignupOtpCode("");
+    setSignupOtpError("");
+    setSignupOtpExpiresIn(0);
+    setResendCooldown(0);
     setResendMessage("");
+    setUnconfirmedSigninEmail(null);
 
     const titleMap = {
       signin: "REDDOX – Sign In",
@@ -186,6 +302,7 @@ export default function AuthPage() {
 
     setSigninErrors({});
     setToastMsg("");
+    setUnconfirmedSigninEmail(null);
     setIsLoading(true);
 
     try {
@@ -200,8 +317,9 @@ export default function AuthPage() {
         setIsLoading(false);
         const msg = error.message || "Unable to sign in.";
         if (/not confirmed|confirm your email|email not verified/i.test(msg)) {
+          setUnconfirmedSigninEmail(normalizedEmail);
           setSigninErrors({
-            email: "Your email is not verified yet. Please check your inbox and click the confirmation link before logging in.",
+            email: "Your email is not verified yet. Enter the 6-digit verification code or request a new code below.",
           });
         } else if (/invalid login credentials|invalid/i.test(msg)) {
           setSigninErrors({
@@ -290,7 +408,6 @@ export default function AuthPage() {
         email: trimmedEmail,
         password: signupPassword,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/confirm`,
           data: {
             church_name: trimmedChurch,
             full_name: pastorName,
@@ -328,11 +445,14 @@ export default function AuthPage() {
         router.push("/onboarding");
         router.refresh();
       } else {
-        setDoneEmail(trimmedEmail);
-        setDoneState({
-          title: "Check your email to confirm your account",
-          subtitle: `We sent a verification link to ${trimmedEmail}. Please confirm your account before continuing to onboarding.`,
-          accountName: trimmedChurch,
+        setSignupOtpCode("");
+        setSignupOtpError("");
+        setResendMessage("");
+        setSignupOtpExpiresIn(OTP_EXPIRY_SECONDS);
+        setResendCooldown(RESEND_COOLDOWN_SECONDS);
+        setSignupVerifyState({
+          email: trimmedEmail,
+          churchName: trimmedChurch,
         });
       }
     } catch {
@@ -341,52 +461,253 @@ export default function AuthPage() {
     }
   };
 
+  const handleOpenSignupOtpFromSignin = async (targetEmail: string) => {
+    setIsLoading(true);
+    setResendMessage("");
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: targetEmail,
+      });
+      setIsLoading(false);
+      if (error) {
+        setToastMsg(error.message || "Could not send verification code.");
+        return;
+      }
+      setUnconfirmedSigninEmail(null);
+      setSignupOtpCode("");
+      setSignupOtpError("");
+      setSignupOtpExpiresIn(OTP_EXPIRY_SECONDS);
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setSignupVerifyState({
+        email: targetEmail,
+        churchName: "Your church workspace",
+      });
+    } catch {
+      setIsLoading(false);
+      setToastMsg("Network error sending verification code.");
+    }
+  };
+
+  const handleVerifySignupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signupVerifyState) return;
+
+    const cleanCode = signupOtpCode.replace(/\D/g, "");
+    if (cleanCode.length !== 6) {
+      setSignupOtpError("Please enter the full 6-digit verification code.");
+      return;
+    }
+
+    if (signupOtpExpiresIn <= 0) {
+      setSignupOtpError("This verification code has expired after 5 minutes. Please click \"Resend code\" to get a new one.");
+      return;
+    }
+
+    setSignupOtpError("");
+    setResendMessage("");
+    setIsLoading(true);
+
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.verifyOtp({
+        email: signupVerifyState.email,
+        token: cleanCode,
+        type: "signup",
+      });
+
+      if (error || !data.session) {
+        setIsLoading(false);
+        const msg = error?.message || "Invalid or expired verification code.";
+        if (/expired|invalid|token/i.test(msg)) {
+          setSignupOtpError(
+            "Invalid or expired 6-digit code. Codes expire after 5 minutes — please check the code or click Resend code."
+          );
+        } else {
+          setSignupOtpError(msg);
+        }
+        return;
+      }
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("reddox_portal_boot", "1");
+      }
+
+      await refreshUser();
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("church_id,onboarding_completed")
+        .eq("id", data.session.user.id)
+        .maybeSingle();
+
+      const onboardingComplete =
+        profile?.onboarding_completed === true && Boolean(profile?.church_id);
+
+      setIsLoading(false);
+      router.refresh();
+      router.push(onboardingComplete ? "/dashboard" : "/onboarding");
+    } catch {
+      setIsLoading(false);
+      setSignupOtpError("Network error while verifying your code. Please try again.");
+    }
+  };
+
   const handleResendConfirmation = async () => {
-    if (!doneEmail || resendBusy) return;
+    const emailTarget = signupVerifyState?.email;
+    if (!emailTarget || resendBusy || resendCooldown > 0) return;
 
     setResendBusy(true);
     setResendMessage("");
+    setSignupOtpError("");
 
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.resend({
         type: "signup",
-        email: doneEmail,
+        email: emailTarget,
       });
 
-      setResendMessage(error ? error.message : "Confirmation email sent again.");
+      if (error) {
+        setSignupOtpError(error.message || "Could not resend verification code.");
+      } else {
+        setSignupOtpCode("");
+        setSignupOtpExpiresIn(OTP_EXPIRY_SECONDS);
+        setResendCooldown(RESEND_COOLDOWN_SECONDS);
+        setResendMessage("A fresh 6-digit code has been sent. It expires in 5 minutes.");
+      }
     } catch {
-      setResendMessage("Could not resend the confirmation email. Please try again.");
+      setSignupOtpError("Could not resend the verification code. Please try again.");
     } finally {
       setResendBusy(false);
     }
   };
 
-  // Forgot Password Submit
+  // Forgot Password Submit -> Send 6-Digit Recovery Code
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!EMAIL_REGEX.test(forgotEmail.trim())) {
+    const normalizedEmail = forgotEmail.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
       setForgotError("Please enter a valid registered email address.");
       return;
     }
 
     setForgotError("");
+    setRecoveryError("");
+    setResendMessage("");
     setIsLoading(true);
 
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim().toLowerCase(), {
-        redirectTo: `${window.location.origin}/auth/confirm?flow=recovery`,
-      });
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail);
       setIsLoading(false);
       if (error) {
-        setForgotError(error.message || "Could not send recovery email.");
+        setForgotError(error.message || "Could not send recovery code.");
         return;
       }
+      setRecoveryCode("");
+      setRecoveryNewPassword("");
+      setRecoveryConfirmPassword("");
+      setRecoveryExpiresIn(OTP_EXPIRY_SECONDS);
+      setRecoveryCooldown(RESEND_COOLDOWN_SECONDS);
       setForgotSent(true);
     } catch {
       setIsLoading(false);
-      setForgotError("Network error while sending recovery link.");
+      setForgotError("Network error while sending recovery code.");
+    }
+  };
+
+  const handleResendRecoveryCode = async () => {
+    const normalizedEmail = forgotEmail.trim().toLowerCase();
+    if (!normalizedEmail || resendBusy || recoveryCooldown > 0) return;
+
+    setResendBusy(true);
+    setRecoveryError("");
+    setResendMessage("");
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail);
+      if (error) {
+        setRecoveryError(error.message || "Could not resend recovery code.");
+      } else {
+        setRecoveryCode("");
+        setRecoveryExpiresIn(OTP_EXPIRY_SECONDS);
+        setRecoveryCooldown(RESEND_COOLDOWN_SECONDS);
+        setResendMessage("A new 6-digit recovery code has been sent. It expires in 5 minutes.");
+      }
+    } catch {
+      setRecoveryError("Network error while resending recovery code.");
+    } finally {
+      setResendBusy(false);
+    }
+  };
+
+  // Verify 6-Digit Recovery Code + Immediately Update Password
+  const handleVerifyRecoveryAndUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = recoveryCode.replace(/\D/g, "");
+    const normalizedEmail = forgotEmail.trim().toLowerCase();
+
+    if (cleanCode.length !== 6) {
+      setRecoveryError("Please enter the full 6-digit recovery code.");
+      return;
+    }
+    if (recoveryExpiresIn <= 0) {
+      setRecoveryError("This recovery code has expired after 5 minutes. Please request a new code.");
+      return;
+    }
+    if (recoveryNewPassword.length < 8) {
+      setRecoveryError("New password must be at least 8 characters.");
+      return;
+    }
+    if (recoveryNewPassword !== recoveryConfirmPassword) {
+      setRecoveryError("Passwords do not match.");
+      return;
+    }
+
+    setRecoveryError("");
+    setResendMessage("");
+    setIsLoading(true);
+
+    try {
+      const supabase = createClient();
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email: normalizedEmail,
+        token: cleanCode,
+        type: "recovery",
+      });
+
+      if (verifyError) {
+        setIsLoading(false);
+        const msg = verifyError.message || "Invalid or expired recovery code.";
+        if (/expired|invalid|token/i.test(msg)) {
+          setRecoveryError(
+            "Invalid or expired 6-digit recovery code. Codes expire after 5 minutes — please check the code or resend a new one."
+          );
+        } else {
+          setRecoveryError(msg);
+        }
+        return;
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: recoveryNewPassword,
+      });
+
+      if (updateError) {
+        setIsLoading(false);
+        setRecoveryError(updateError.message || "Could not update your password. Please try again.");
+        return;
+      }
+
+      await refreshUser();
+      setIsLoading(false);
+      setPasswordUpdated(true);
+    } catch {
+      setIsLoading(false);
+      setRecoveryError("Network error while updating your password. Please try again.");
     }
   };
 
@@ -556,7 +877,7 @@ export default function AuthPage() {
                       <path d="m5 12 4 4 10-10" />
                     </svg>
                   </span>
-                  <span>Direct email reset link delivered instantly</span>
+                  <span>6-digit verification code sent instantly (5-min expiry)</span>
                 </li>
                 <li className="fs-hero-item">
                   <span className="fs-hero-icon">
@@ -648,30 +969,87 @@ export default function AuthPage() {
         {/* Centered Card Form Container */}
         <div className="fs-form-container">
           <div className="fs-form-card">
-          {doneState ? (
-            /* ================= SUCCESS STATE (No portal redirect) ================= */
-            <div className="fs-done-box">
-              <svg className="fs-done-svg" viewBox="0 0 72 72">
-                <circle cx="36" cy="36" r="29" />
-                <path d="M24 37l8 8 16-17" />
-              </svg>
-              <h2>{doneState.title}</h2>
-              <p>{doneState.subtitle}</p>
+          {signupVerifyState ? (
+            /* ================= 6-DIGIT SIGN-UP VERIFICATION SCREEN ================= */
+            <div className="fs-fade-in" key="view-signup-otp">
+              <div className="fs-eyebrow">Email Verification</div>
+              <h2 className="fs-form-title">Enter verification code</h2>
+              <p className="fs-form-subtitle">
+                We sent a 6-digit verification code to{" "}
+                <strong>{signupVerifyState.email}</strong>. Enter it below to activate{" "}
+                <strong>{signupVerifyState.churchName}</strong>.
+              </p>
 
-              <div className="fs-done-actions">
+              <div className={`fs-otp-banner ${signupOtpExpiresIn <= 0 ? "is-expired" : ""}`}>
+                <span>
+                  {signupOtpExpiresIn > 0
+                    ? "Code expires in 5 minutes"
+                    : "Code expired after 5 minutes — request a new code"}
+                </span>
+                <span>{formatCountdown(signupOtpExpiresIn)}</span>
+              </div>
+
+              <form onSubmit={handleVerifySignupOtp} noValidate>
+                <div className={`fs-field ${signupOtpError ? "has-error" : ""}`}>
+                  <label htmlFor="fs-signup-otp-0">6-Digit Verification Code</label>
+                  <OtpSixDigitInput
+                    idPrefix="fs-signup-otp"
+                    value={signupOtpCode}
+                    onChange={(next) => {
+                      setSignupOtpCode(next);
+                      if (signupOtpError) setSignupOtpError("");
+                    }}
+                    hasError={Boolean(signupOtpError)}
+                    disabled={isLoading}
+                  />
+                  <div className="fs-error-msg">{signupOtpError}</div>
+                </div>
+
+                {resendMessage && (
+                  <p style={{ margin: "0 0 14px", fontSize: 13.5, color: "#1e7e48", fontWeight: 600 }}>
+                    {resendMessage}
+                  </p>
+                )}
+
                 <button
-                  type="button"
-                  onClick={handleResendConfirmation}
-                  className="fs-btn"
-                  disabled={resendBusy}
+                  type="submit"
+                  disabled={isLoading}
+                  className={`fs-btn ${isLoading ? "is-loading" : ""}`}
                 >
-                  <span>{resendBusy ? "Sending..." : "Resend confirmation email"}</span>
+                  <span className="fs-spin" />
+                  <span className="fs-lbl">Verify &amp; Continue</span>
                   <svg className="fs-arr" viewBox="0 0 24 24">
                     <path d="M5 12h14M13 6l6 6-6 6" />
                   </svg>
                 </button>
-              </div>
-              {resendMessage && <p style={{ marginTop: 12 }}>{resendMessage}</p>}
+
+                <div className="fs-otp-actions">
+                  <button
+                    type="button"
+                    className="fs-link-btn"
+                    onClick={handleResendConfirmation}
+                    disabled={resendBusy || resendCooldown > 0}
+                  >
+                    {resendBusy
+                      ? "Sending code..."
+                      : resendCooldown > 0
+                        ? `Resend code (${resendCooldown}s)`
+                        : "Resend code"}
+                  </button>
+                  <button
+                    type="button"
+                    className="fs-link-btn"
+                    onClick={() => {
+                      setSignupVerifyState(null);
+                      setSignupOtpCode("");
+                      setSignupOtpError("");
+                      setResendMessage("");
+                    }}
+                  >
+                    Change email
+                  </button>
+                </div>
+              </form>
             </div>
           ) : mode === "signin" ? (
             /* ================= SIGN IN VIEW ================= */
@@ -707,6 +1085,16 @@ export default function AuthPage() {
                     </svg>
                   </div>
                   <div className="fs-error-msg">{signinErrors.email}</div>
+                  {unconfirmedSigninEmail && (
+                    <button
+                      type="button"
+                      className="fs-link-btn"
+                      style={{ marginTop: 4 }}
+                      onClick={() => void handleOpenSignupOtpFromSignin(unconfirmedSigninEmail)}
+                    >
+                      Send &amp; enter 6-digit verification code &rarr;
+                    </button>
+                  )}
                 </div>
 
                 {/* Password Field */}
@@ -1136,46 +1524,163 @@ export default function AuthPage() {
             <div className="fs-fade-in" key="view-forgot">
               <h2 className="fs-form-title">Reset your password</h2>
               <p className="fs-form-subtitle">
-                Enter your registered church email address and we will send you recovery instructions.
+                {forgotSent
+                  ? `Enter the 6-digit recovery code sent to ${forgotEmail.trim().toLowerCase()} and set your new password.`
+                  : "Enter your registered church email address and we will send you a 6-digit recovery code."}
               </p>
 
-              {forgotSent ? (() => {
-                const mailAction = getMailClientUrl(forgotEmail);
-                return (
+              {passwordUpdated ? (
                 <div className="fs-done-box" style={{ padding: "20px 0" }}>
                   <svg className="fs-done-svg" viewBox="0 0 72 72">
                     <circle cx="36" cy="36" r="29" />
                     <path d="M24 37l8 8 16-17" />
                   </svg>
-                  <h3 style={{ fontSize: 22, margin: "0 0 8px" }}>Go to your mail</h3>
+                  <h3 style={{ fontSize: 22, margin: "0 0 8px" }}>Password Updated</h3>
                   <p style={{ fontSize: 14.5 }}>
-                    We sent a password reset link to{" "}
-                    <strong>{forgotEmail}</strong>. Open your email inbox and click the link to set a new password.
+                    Your password has been verified and changed successfully. You can now open your church dashboard.
                   </p>
-                  <div className="fs-done-actions" style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 10 }}>
-                    <a
-                      href={mailAction.url}
-                      target={mailAction.url.startsWith("http") ? "_blank" : undefined}
-                      rel={mailAction.url.startsWith("http") ? "noopener noreferrer" : undefined}
-                      className="fs-btn"
-                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-                    >
-                      <span>{mailAction.label}</span>
-                      <svg className="fs-arr" viewBox="0 0 24 24">
-                        <path d="M5 12h14M13 6l6 6-6 6" />
-                      </svg>
-                    </a>
+                  <div className="fs-done-actions" style={{ marginTop: 24 }}>
                     <button
                       type="button"
-                      onClick={() => setForgotSent(false)}
-                      style={{ background: "transparent", border: 0, color: "#6d2a3c", fontWeight: 600, fontSize: 13.5, cursor: "pointer", padding: "6px 0" }}
+                      onClick={() => router.push("/portal")}
+                      className="fs-btn"
                     >
-                      Use a different email / resend link
+                      Continue to Portal &rarr;
                     </button>
                   </div>
                 </div>
-                );
-              })() : (
+              ) : forgotSent ? (
+                <form onSubmit={handleVerifyRecoveryAndUpdatePassword} noValidate>
+                  <div className={`fs-otp-banner ${recoveryExpiresIn <= 0 ? "is-expired" : ""}`}>
+                    <span>
+                      {recoveryExpiresIn > 0
+                        ? "Recovery code expires in 5 minutes"
+                        : "Code expired after 5 minutes — resend a new code"}
+                    </span>
+                    <span>{formatCountdown(recoveryExpiresIn)}</span>
+                  </div>
+
+                  <div className={`fs-field ${recoveryError ? "has-error" : ""}`}>
+                    <label htmlFor="fs-rec-otp-0">6-Digit Recovery Code</label>
+                    <OtpSixDigitInput
+                      idPrefix="fs-rec-otp"
+                      value={recoveryCode}
+                      onChange={(next) => {
+                        setRecoveryCode(next);
+                        if (recoveryError) setRecoveryError("");
+                      }}
+                      hasError={Boolean(recoveryError)}
+                      disabled={isLoading}
+                    />
+                  </div>
+
+                  <div className={`fs-field ${recoveryError ? "has-error" : ""}`}>
+                    <label htmlFor="fs-rec-np1">New Password (min. 8 characters)</label>
+                    <div className="fs-input-box">
+                      <input
+                        id="fs-rec-np1"
+                        type={showRecoveryPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        placeholder="Enter new password"
+                        value={recoveryNewPassword}
+                        onChange={(e) => {
+                          setRecoveryNewPassword(e.target.value);
+                          if (recoveryError) setRecoveryError("");
+                        }}
+                      />
+                      <svg className="fs-input-icon" viewBox="0 0 24 24">
+                        <rect x="4" y="11" width="16" height="10" rx="2" />
+                        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                      </svg>
+                      <button
+                        type="button"
+                        className="fs-eye-btn"
+                        aria-label={showRecoveryPassword ? "Hide password" : "Show password"}
+                        onClick={() => setShowRecoveryPassword((v) => !v)}
+                      >
+                        {showRecoveryPassword ? (
+                          <svg viewBox="0 0 24 24">
+                            <path d="M3 3l18 18" />
+                            <path d="M10.6 6.1A9.7 9.7 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4M6.5 6.6C3.7 8.4 2 12 2 12s4 7 10 7c1.6 0 3-.4 4.3-1" />
+                          </svg>
+                        ) : (
+                          <svg viewBox="0 0 24 24">
+                            <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={`fs-field ${recoveryError ? "has-error" : ""}`}>
+                    <label htmlFor="fs-rec-np2">Confirm New Password</label>
+                    <div className="fs-input-box">
+                      <input
+                        id="fs-rec-np2"
+                        type={showRecoveryPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        placeholder="Re-enter new password"
+                        value={recoveryConfirmPassword}
+                        onChange={(e) => {
+                          setRecoveryConfirmPassword(e.target.value);
+                          if (recoveryError) setRecoveryError("");
+                        }}
+                      />
+                      <svg className="fs-input-icon" viewBox="0 0 24 24">
+                        <rect x="4" y="11" width="16" height="10" rx="2" />
+                        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                      </svg>
+                    </div>
+                    <div className="fs-error-msg">{recoveryError}</div>
+                  </div>
+
+                  {resendMessage && (
+                    <p style={{ margin: "0 0 14px", fontSize: 13.5, color: "#1e7e48", fontWeight: 600 }}>
+                      {resendMessage}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className={`fs-btn ${isLoading ? "is-loading" : ""}`}
+                  >
+                    <span className="fs-spin" />
+                    <span className="fs-lbl">Verify Code &amp; Update Password</span>
+                    <svg className="fs-arr" viewBox="0 0 24 24">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </button>
+
+                  <div className="fs-otp-actions">
+                    <button
+                      type="button"
+                      className="fs-link-btn"
+                      onClick={handleResendRecoveryCode}
+                      disabled={resendBusy || recoveryCooldown > 0}
+                    >
+                      {resendBusy
+                        ? "Sending code..."
+                        : recoveryCooldown > 0
+                          ? `Resend code (${recoveryCooldown}s)`
+                          : "Resend code"}
+                    </button>
+                    <button
+                      type="button"
+                      className="fs-link-btn"
+                      onClick={() => {
+                        setForgotSent(false);
+                        setRecoveryCode("");
+                        setRecoveryError("");
+                        setResendMessage("");
+                      }}
+                    >
+                      Use a different email
+                    </button>
+                  </div>
+                </form>
+              ) : (
                 <form onSubmit={handleForgotSubmit} noValidate>
                   {/* Email Field */}
                   <div className={`fs-field ${forgotError ? "has-error" : ""}`}>
@@ -1206,7 +1711,7 @@ export default function AuthPage() {
                     className={`fs-btn ${isLoading ? "is-loading" : ""}`}
                   >
                     <span className="fs-spin" />
-                    <span className="fs-lbl">Send Recovery Link</span>
+                    <span className="fs-lbl">Send 6-Digit Recovery Code</span>
                     <svg className="fs-arr" viewBox="0 0 24 24">
                       <path d="M5 12h14M13 6l6 6-6 6" />
                     </svg>

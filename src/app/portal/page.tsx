@@ -3596,6 +3596,20 @@ function AttendanceView({
   const [headcountFinalized, setHeadcountFinalized] = useState(false);
   const [headcountFinalizedAt, setHeadcountFinalizedAt] = useState<string | null>(null);
   const [headcountBusy, setHeadcountBusy] = useState(false);
+  const headcountMutationEpochRef = useRef(0);
+  const headcountInFlightRef = useRef(0);
+  const headcountFlushTimerRef = useRef<number | null>(null);
+  const headcountPendingQueueRef = useRef<
+    Record<
+      string,
+      {
+        eventId: string;
+        zoneName: string;
+        category: "adult_males" | "adult_females" | "male_children" | "female_children";
+        delta: number;
+      }
+    >
+  >({});
   const [manualZoneInputs, setManualZoneInputs] = useState<{
     adult_males: string;
     adult_females: string;
@@ -3652,8 +3666,16 @@ function AttendanceView({
   }, [sessions, currentSessionId, filteredSessions]);
 
   // Load & sync Live Headcount for active event session
-  const fetchHeadcount = async (eventId: string) => {
+  const fetchHeadcount = async (eventId: string, force = false) => {
     if (!PORTAL_UUID_RE.test(eventId)) return;
+    if (
+      !force &&
+      (headcountInFlightRef.current > 0 ||
+        Object.keys(headcountPendingQueueRef.current).length > 0)
+    ) {
+      return;
+    }
+    const startEpoch = headcountMutationEpochRef.current;
     try {
       const res = await fetch(`/api/attendance/headcount?eventId=${encodeURIComponent(eventId)}`, {
         cache: "no-store",
@@ -3661,6 +3683,14 @@ function AttendanceView({
       if (!res.ok) return;
       const data = await res.json();
       if (!data?.success) return;
+      if (
+        !force &&
+        (headcountMutationEpochRef.current !== startEpoch ||
+          headcountInFlightRef.current > 0 ||
+          Object.keys(headcountPendingQueueRef.current).length > 0)
+      ) {
+        return;
+      }
       setHeadcountZones(data.zones || []);
       setHeadcountTotals(
         data.totals || {
@@ -3680,6 +3710,11 @@ function AttendanceView({
 
   useEffect(() => {
     const evId = currentSession?.id ? String(currentSession.id) : "";
+    if (headcountFlushTimerRef.current !== null) {
+      window.clearTimeout(headcountFlushTimerRef.current);
+      headcountFlushTimerRef.current = null;
+    }
+    headcountPendingQueueRef.current = {};
     if (!PORTAL_UUID_RE.test(evId)) {
       setHeadcountZones([]);
       setHeadcountTotals({ adult_males: 0, adult_females: 0, male_children: 0, female_children: 0, total: 0 });
@@ -3687,7 +3722,7 @@ function AttendanceView({
       setHeadcountFinalizedAt(null);
       return;
     }
-    void fetchHeadcount(evId);
+    void fetchHeadcount(evId, true);
     if (activeTab !== "live" && activeTab !== "reports") return;
     const timer = window.setInterval(() => {
       void fetchHeadcount(evId);
@@ -3706,14 +3741,109 @@ function AttendanceView({
     });
   }, [headcountZones, activeZone]);
 
-  const applyHeadcountDelta = async (
+  const flushHeadcountQueue = async () => {
+    if (headcountFlushTimerRef.current !== null) {
+      window.clearTimeout(headcountFlushTimerRef.current);
+      headcountFlushTimerRef.current = null;
+    }
+    const entries = Object.values(headcountPendingQueueRef.current).filter((item) => item.delta !== 0);
+    headcountPendingQueueRef.current = {};
+    if (entries.length === 0) return;
+
+    const flushEpoch = headcountMutationEpochRef.current;
+    headcountInFlightRef.current += 1;
+    let lastServerPayload: any = null;
+    let lastEventId = entries[entries.length - 1].eventId;
+    let failedError: string | null = null;
+
+    try {
+      for (const item of entries) {
+        lastEventId = item.eventId;
+        const res = await fetch("/api/attendance/headcount", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            eventId: item.eventId,
+            zoneName: item.zoneName,
+            action: "delta",
+            category: item.category,
+            delta: item.delta,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          failedError = data?.error || "Could not update headcount.";
+          break;
+        }
+        lastServerPayload = data;
+      }
+    } catch {
+      failedError = "Network error updating headcount.";
+    } finally {
+      headcountInFlightRef.current = Math.max(0, headcountInFlightRef.current - 1);
+    }
+
+    if (failedError) {
+      showToast?.(failedError);
+      void fetchHeadcount(lastEventId, true);
+      return;
+    }
+
+    const stillMutating =
+      headcountMutationEpochRef.current !== flushEpoch ||
+      headcountInFlightRef.current > 0 ||
+      Object.keys(headcountPendingQueueRef.current).length > 0;
+
+    if (!stillMutating && lastServerPayload) {
+      setHeadcountZones(lastServerPayload.zones || []);
+      setHeadcountTotals(lastServerPayload.totals);
+      setHeadcountFinalized(Boolean(lastServerPayload.isFinalized));
+      setHeadcountFinalizedAt(lastServerPayload.finalizedAt || null);
+    }
+  };
+
+  const applyHeadcountDelta = (
     category: "adult_males" | "adult_females" | "male_children" | "female_children",
     delta: number
   ) => {
     const evId = currentSession?.id ? String(currentSession.id) : "";
-    if (!PORTAL_UUID_RE.test(evId) || headcountFinalized) return;
+    if (!PORTAL_UUID_RE.test(evId) || headcountFinalized || delta === 0) return;
 
-    // Optimistic local feedback
+    const targetZone = activeZone;
+    headcountMutationEpochRef.current += 1;
+
+    // 1. Optimistically update the zone list immediately (what the counter display reads from)
+    setHeadcountZones((prev) => {
+      const idx = prev.findIndex((z: any) => z.zone_name === targetZone);
+      const currentZone =
+        idx >= 0
+          ? prev[idx]
+          : {
+              zone_name: targetZone,
+              adult_males: 0,
+              adult_females: 0,
+              male_children: 0,
+              female_children: 0,
+              is_finalized: false,
+            };
+      const prevCat = Number(currentZone[category] || 0);
+      const nextCat = Math.max(0, prevCat + delta);
+      const updatedZone = { ...currentZone, [category]: nextCat };
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = updatedZone;
+        return copy;
+      }
+      return [...prev, updatedZone];
+    });
+
+    // 2. Optimistically update the displayed input value immediately
+    setManualZoneInputs((prev) => ({
+      ...prev,
+      [category]: String(Math.max(0, Math.floor(Number(prev[category] || 0)) + delta)),
+    }));
+
+    // 3. Optimistically update the totals immediately
     setHeadcountTotals((prev) => {
       const nextCat = Math.max(0, prev[category] + delta);
       const diff = nextCat - prev[category];
@@ -3724,38 +3854,30 @@ function AttendanceView({
       };
     });
 
-    try {
-      const res = await fetch("/api/attendance/headcount", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eventId: evId,
-          zoneName: activeZone,
-          action: "delta",
-          category,
-          delta,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        showToast?.(data?.error || "Could not update headcount.");
-        void fetchHeadcount(evId);
-        return;
-      }
-      setHeadcountZones(data.zones || []);
-      setHeadcountTotals(data.totals);
-      setHeadcountFinalized(Boolean(data.isFinalized));
-      setHeadcountFinalizedAt(data.finalizedAt || null);
-    } catch {
-      showToast?.("Network error updating headcount.");
-      void fetchHeadcount(evId);
+    // 4. Coalesce rapid taps over a short 120ms window before syncing to Supabase
+    const queueKey = `${evId}::${targetZone}::${category}`;
+    const existing = headcountPendingQueueRef.current[queueKey];
+    headcountPendingQueueRef.current[queueKey] = {
+      eventId: evId,
+      zoneName: targetZone,
+      category,
+      delta: (existing?.delta || 0) + delta,
+    };
+
+    if (headcountFlushTimerRef.current !== null) {
+      window.clearTimeout(headcountFlushTimerRef.current);
     }
+    headcountFlushTimerRef.current = window.setTimeout(() => {
+      void flushHeadcountQueue();
+    }, 120);
   };
 
   const applyManualZoneCount = async (nextValues?: Partial<typeof manualZoneInputs>) => {
     const evId = currentSession?.id ? String(currentSession.id) : "";
     if (!PORTAL_UUID_RE.test(evId) || headcountFinalized) return;
+    await flushHeadcountQueue();
     const merged = { ...manualZoneInputs, ...(nextValues || {}) };
+    headcountMutationEpochRef.current += 1;
     setHeadcountBusy(true);
     try {
       const res = await fetch("/api/attendance/headcount", {
@@ -3790,6 +3912,8 @@ function AttendanceView({
   const handleFinalizeHeadcount = async (actionType: "finalize" | "reopen") => {
     const evId = currentSession?.id ? String(currentSession.id) : "";
     if (!PORTAL_UUID_RE.test(evId)) return;
+    await flushHeadcountQueue();
+    headcountMutationEpochRef.current += 1;
     setHeadcountBusy(true);
     try {
       const res = await fetch("/api/attendance/headcount", {
@@ -5319,7 +5443,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                 disabled={headcountFinalized || zoneVal <= 0}
                                 onClick={() => applyHeadcountDelta(cat.key, -1)}
                                 className="portal-btn"
-                                style={{ width: 44, height: 44, justifyContent: "center", fontSize: 20, fontWeight: 700, padding: 0, flexShrink: 0 }}
+                                style={{ width: 44, height: 44, justifyContent: "center", fontSize: 20, fontWeight: 700, padding: 0, flexShrink: 0, touchAction: "manipulation" }}
                                 aria-label={`Decrease ${cat.label}`}
                               >
                                 −
@@ -5334,7 +5458,12 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                   const val = e.target.value;
                                   setManualZoneInputs((prev) => ({ ...prev, [cat.key]: val }));
                                 }}
-                                onBlur={() => applyManualZoneCount()}
+                                onBlur={() => {
+                                  const parsed = Math.max(0, Math.floor(Number(manualZoneInputs[cat.key]) || 0));
+                                  if (parsed !== zoneVal) {
+                                    void applyManualZoneCount();
+                                  }
+                                }}
                                 style={{
                                   flex: 1,
                                   textAlign: "center",
@@ -5354,7 +5483,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
                                 disabled={headcountFinalized}
                                 onClick={() => applyHeadcountDelta(cat.key, 1)}
                                 className="portal-btn p"
-                                style={{ width: 44, height: 44, justifyContent: "center", fontSize: 20, fontWeight: 700, padding: 0, flexShrink: 0 }}
+                                style={{ width: 44, height: 44, justifyContent: "center", fontSize: 20, fontWeight: 700, padding: 0, flexShrink: 0, touchAction: "manipulation" }}
                                 aria-label={`Increase ${cat.label}`}
                               >
                                 +

@@ -18,8 +18,8 @@ export default function AdminAttendancePage() {
   const [teens, setTeens] = useState(24);
   const [children, setChildren] = useState(38);
   const [firstTimers, setFirstTimers] = useState(6);
-  const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
-  const [notes, setNotes] = useState("Theme: The Lord Shall Make Room For You");
+  const [preacher, setPreacher] = useState("");
+  const [notes, setNotes] = useState("");
 
   useEffect(() => {
     setRecords(getAttendance());

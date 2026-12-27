@@ -4,9 +4,9 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { getStoredData, saveToStorage, GivingRecord } from "@/lib/churchData";
 
-const BANK_NAME = "Access Bank";
-const ACCOUNT_NUMBER = "1220817306";
-const ACCOUNT_NAME = "RCCG Rehoboth Chapel";
+const BANK_NAME = "Bank details configured by church admin";
+const ACCOUNT_NUMBER = "—";
+const ACCOUNT_NAME = "Church Stewardship Account";
 
 export default function MyGivingPage() {
   const { user } = useAuth();

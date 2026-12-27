@@ -61,7 +61,7 @@ export default function AdminMembersPage() {
     const newMember: Member = {
       id: `mem-${Date.now()}`,
       name: formName,
-      email: formEmail || `${formName.toLowerCase().replace(/\s+/g, ".")}@rehoboth.org`,
+      email: formEmail || "",
       phone: formPhone,
       role: formRole,
       department: formDept,

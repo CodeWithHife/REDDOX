@@ -3553,7 +3553,7 @@ function AttendanceView({
   members,
   sessions,
   currentSessionId,
-  churchName = "Grace Chapel",
+  churchName = "Church Workspace",
   canReopenHeadcount = false,
   onSelectSession,
   onToggleAttendance,
@@ -4384,7 +4384,8 @@ function AttendanceView({
   // Copy Official Executive Summary for Pastor
   const handleCopyPastorBrief = () => {
     if (!currentSession) return;
-    const brief = `*RCCG REHOBOTH CHAPEL - OFFICIAL SERVICE ATTENDANCE REPORT*
+    const workspaceTitle = (churchName || "Church Workspace").toUpperCase();
+    const brief = `*${workspaceTitle} - OFFICIAL SERVICE ATTENDANCE REPORT*
 --------------------------------------------------
 Service Category: ${currentSession.category || "Sunday Service"}
 Service Name: ${currentSession.n}
@@ -5709,7 +5710,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
                         whiteSpace: "pre-wrap",
                       }}
                     >
-                      {`RCCG REHOBOTH CHAPEL - OFFICIAL SERVICE ATTENDANCE REPORT
+                      {`${(churchName || "Church Workspace").toUpperCase()} - OFFICIAL SERVICE ATTENDANCE REPORT
 ==========================================================
 Service Category : ${currentSession.category || "Sunday Service"}
 Service Session  : ${currentSession.n}
@@ -5757,7 +5758,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                     marginBottom: 10,
                   }}
                 >
-                  {churchName || "Grace Chapel"} · Entrance Check-In
+                  {churchName || "Church Workspace"} · Entrance Check-In
                 </span>
 
                 <h2 style={{ fontSize: 22, fontWeight: 900, margin: "0 0 6px", color: "var(--tx)" }}>
@@ -6194,7 +6195,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
       const nextEvent = events[0];
 
   const handleCopyInvite = (ev: any) => {
-    const text = `⛪ ${ev.t}\n📅 ${ev.fullDate || `${ev.mo} ${ev.d}`}\n⏰ ${ev.tm}\n📍 ${ev.venue || "Main Sanctuary"}\n🎙️ Preacher: ${ev.preacher || "Pastor Tosin Adewale"}\n${ev.theme ? `✨ Theme: "${ev.theme}"` : ""}\nJoin us for fellowship!`;
+    const text = `⛪ ${ev.t}\n📅 ${ev.fullDate || `${ev.mo} ${ev.d}`}\n⏰ ${ev.tm}\n📍 ${ev.venue || "Main Sanctuary"}\n🎙️ Preacher: ${ev.preacher || "Church Leadership"}\n${ev.theme ? `✨ Theme: "${ev.theme}"` : ""}\nJoin us for fellowship!`;
       navigator.clipboard?.writeText(text);
       if (showToast) showToast("Event details copied to clipboard!");
   };
@@ -6289,7 +6290,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
 
                     <div className="portal-event-meta-row">
                       <SvgIcon name="user" />
-                      <span>Minister: <strong>{ev.preacher || "Pastor Tosin Adewale"}</strong></span>
+                      <span>Minister: <strong>{ev.preacher || "Church Leadership"}</strong></span>
                     </div>
 
                     <div className="portal-event-rsvp-block">
@@ -7010,7 +7011,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
          VIEW 8: REPORTS & ANALYTICS
          ===================================================================== */
       function ReportsView({
-        churchName = "Grace Chapel",
+        churchName = "Church Workspace",
         members = [],
         sessions = [],
         events = [],
@@ -7706,7 +7707,7 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
          VIEW 10: NOTIFICATIONS & ALERTS (NOTIFICATION CENTER PANEL)
          ===================================================================== */
       function NotificationsView({
-        churchName = "Grace Chapel",
+        churchName = "Church Workspace",
         notifications = [],
         notifPrefs = {},
         onMarkAllRead,
@@ -10419,7 +10420,7 @@ function SettingsView({
                                 const [dateStr, setDateStr] = useState("");
                                 const [timeStr, setTimeStr] = useState("09:00 AM");
                                 const [venue, setVenue] = useState("Main Sanctuary & Auditorium");
-                                const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
+                                const [preacher, setPreacher] = useState("");
                                 const [theme, setTheme] = useState("");
                                 const [capacity, setCapacity] = useState("350");
                                 const [error, setError] = useState("");
@@ -10520,7 +10521,7 @@ function SettingsView({
                                       <div className="portal-fi">
                                         <label>Preacher / Minister</label>
                                         <input
-                                          placeholder="e.g. Pastor Tosin Adewale"
+                                          placeholder="e.g. Minister / Guest Speaker"
                                           value={preacher}
                                           onChange={(e) => setPreacher(e.target.value)}
                                         />
@@ -10567,7 +10568,7 @@ function SettingsView({
                                 const [name, setName] = useState("Sunday Celebration Service");
                                 const [dateStr, setDateStr] = useState(new Date().toISOString().split("T")[0]);
                                 const [timeStr, setTimeStr] = useState("09:00 AM");
-                                const [preacher, setPreacher] = useState("Pastor Tosin Adewale");
+                                const [preacher, setPreacher] = useState("");
                                 const [notes, setNotes] = useState("");
                                 const [error, setError] = useState("");
 
@@ -10679,7 +10680,7 @@ function SettingsView({
                                         type="text"
                                         value={preacher}
                                         onChange={(e) => setPreacher(e.target.value)}
-                                        placeholder="e.g. Pastor Tosin Adewale"
+                                        placeholder="e.g. Presiding Minister"
                                       />
                                     </div>
 
@@ -11035,7 +11036,7 @@ function AddSermonModal({onClose, onSave}: any) {
    MODAL 9: INVITE STAFF (SCOPED PERMISSIONS + WHATSAPP PERSONAL MESSAGE)
    ===================================================================== */
 function InviteStaffModal({
-  churchName = "Grace Chapel",
+  churchName = "Church Workspace",
   portalBaseUrl = "",
   onClose,
   onSave,

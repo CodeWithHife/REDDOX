@@ -141,17 +141,31 @@ function getPasswordValidationError(p: string): string | null {
 
 function PasswordRequirements({ password }: { password: string }) {
   const checks = getPasswordChecks(password);
+  const missing = checks.filter((c) => !c.met).map((c) => c.label);
+
   return (
-    <div className="fs-pw-rules" aria-label="Password requirements">
-      {checks.map((item) => (
-        <span
-          key={item.key}
-          className={`fs-pw-rule ${item.met ? "is-met" : ""}`}
+    <div>
+      <div className="fs-pw-rules" aria-label="Password requirements">
+        {checks.map((item) => (
+          <span
+            key={item.key}
+            className={`fs-pw-rule ${item.met ? "is-met" : ""}`}
+          >
+            <span aria-hidden="true">{item.met ? "✓" : "○"}</span>
+            <span>{item.label}</span>
+          </span>
+        ))}
+      </div>
+      {password.length > 0 && (
+        <div
+          role="alert"
+          className={`fs-pw-alert ${missing.length === 0 ? "is-ok" : ""}`}
         >
-          <span aria-hidden="true">{item.met ? "✓" : "○"}</span>
-          <span>{item.label}</span>
-        </span>
-      ))}
+          {missing.length === 0
+            ? "✓ Password meets all requirements."
+            : `Missing: ${missing.join(", ")}`}
+        </div>
+      )}
     </div>
   );
 }
@@ -397,8 +411,7 @@ export default function AuthPage() {
       const onboardingComplete =
         profile?.onboarding_completed === true && Boolean(profile?.church_id);
 
-      router.refresh();
-      router.push(onboardingComplete ? "/dashboard" : "/onboarding");
+      window.location.assign(onboardingComplete ? "/dashboard" : "/onboarding");
     } catch {
       setIsLoading(false);
       setToastMsg("Network error while signing in. Please try again.");
@@ -441,6 +454,15 @@ export default function AuthPage() {
 
     if (Object.keys(errors).length > 0) {
       setSignupErrors(errors);
+      setToastMsg(
+        errors.password ||
+          errors.confirm ||
+          errors.email ||
+          errors.church ||
+          errors.fullName ||
+          errors.terms ||
+          "Please fix the highlighted fields."
+      );
       return;
     }
 
@@ -451,7 +473,7 @@ export default function AuthPage() {
     try {
       const supabase = createClient();
       const trimmedChurch = churchName.trim();
-      const trimmedEmail = signupEmail.trim();
+      const trimmedEmail = signupEmail.trim().toLowerCase();
       const pastorName = pastorFullName.trim() || "Pastor " + (trimmedChurch.split(" ")[0] || "Admin");
 
       const { data, error } = await supabase.auth.signUp({
@@ -500,8 +522,7 @@ export default function AuthPage() {
 
       if (data.session) {
         await refreshUser();
-        router.push("/onboarding");
-        router.refresh();
+        window.location.assign("/onboarding");
       } else {
         setSignupOtpCode("");
         setSignupOtpError("");
@@ -568,15 +589,28 @@ export default function AuthPage() {
 
     try {
       const supabase = createClient();
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: signupVerifyState.email,
+      const normalizedEmail = signupVerifyState.email.trim().toLowerCase();
+
+      let verifyRes = await supabase.auth.verifyOtp({
+        email: normalizedEmail,
         token: cleanCode,
         type: "signup",
       });
 
-      if (error || !data.session) {
+      if (verifyRes.error || !verifyRes.data.session) {
+        const emailOtpFallback = await supabase.auth.verifyOtp({
+          email: normalizedEmail,
+          token: cleanCode,
+          type: "email",
+        });
+        if (!emailOtpFallback.error && emailOtpFallback.data.session) {
+          verifyRes = emailOtpFallback;
+        }
+      }
+
+      if (verifyRes.error) {
         setIsLoading(false);
-        const msg = error?.message || "Invalid or expired verification code.";
+        const msg = verifyRes.error.message || "Invalid or expired verification code.";
         if (/expired|invalid|token/i.test(msg)) {
           setSignupOtpError(
             "Invalid or expired 6-digit code. Codes expire after 5 minutes — please check the code or click Resend code."
@@ -587,6 +621,23 @@ export default function AuthPage() {
         return;
       }
 
+      const activeSession =
+        verifyRes.data.session ||
+        (await supabase.auth.getSession()).data.session;
+
+      if (!activeSession) {
+        setIsLoading(false);
+        setSignupOtpError(
+          "Code verified, but session could not be established. Please request a fresh code or try signing in."
+        );
+        return;
+      }
+
+      await supabase.auth.setSession({
+        access_token: activeSession.access_token,
+        refresh_token: activeSession.refresh_token,
+      });
+
       if (typeof window !== "undefined") {
         localStorage.setItem("reddox_portal_boot", "1");
       }
@@ -596,15 +647,13 @@ export default function AuthPage() {
       const { data: profile } = await supabase
         .from("profiles")
         .select("church_id,onboarding_completed")
-        .eq("id", data.session.user.id)
+        .eq("id", activeSession.user.id)
         .maybeSingle();
 
       const onboardingComplete =
         profile?.onboarding_completed === true && Boolean(profile?.church_id);
 
-      setIsLoading(false);
-      router.refresh();
-      router.push(onboardingComplete ? "/dashboard" : "/onboarding");
+      window.location.assign(onboardingComplete ? "/dashboard" : "/onboarding");
     } catch {
       setIsLoading(false);
       setSignupOtpError("Network error while verifying your code. Please try again.");
@@ -1313,7 +1362,7 @@ export default function AuthPage() {
                         id="fs-c2"
                         type="text"
                         autoComplete="organization"
-                        placeholder="e.g. Grace Chapel"
+                        placeholder="e.g. Your Church Name"
                         value={churchName}
                         onChange={(e) => {
                           setChurchName(e.target.value);
@@ -1338,7 +1387,7 @@ export default function AuthPage() {
                         id="fs-n2"
                         type="text"
                         autoComplete="name"
-                        placeholder="e.g. Pastor Tosin Adewale"
+                        placeholder="e.g. Lead Pastor / Admin Name"
                         value={pastorFullName}
                         onChange={(e) => {
                           setPastorFullName(e.target.value);
@@ -1494,6 +1543,13 @@ export default function AuthPage() {
                     </button>
                   </div>
                   <div className="fs-error-msg">{signupErrors.confirm}</div>
+                  {!signupErrors.confirm &&
+                    confirmPassword.length > 0 &&
+                    confirmPassword !== signupPassword && (
+                      <div role="alert" className="fs-pw-alert">
+                        Passwords do not match yet.
+                      </div>
+                    )}
                   <div className="fs-match-msg">✓ Passwords match</div>
                 </div>
 

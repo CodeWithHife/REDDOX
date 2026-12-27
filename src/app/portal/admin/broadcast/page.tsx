@@ -10,25 +10,25 @@ const PRESET_TEMPLATES = [
     name: "Sunday Service Invitation",
     audience: "All Church Members & Guests",
     message:
-      "Calvary greetings beloved! Join us this Sunday for an encounter with God at RCCG Rehoboth Chapel. Time: 9:00 AM. Venue: Edola Hotel, Leme, Abeokuta. Come expectant, your Rehoboth awaits you!",
+      "Warm greetings! Join us this Sunday for our worship service. Come expectant for a blessed time in God's presence!",
   },
   {
-    name: "Midweek Faith Clinic / Digging Deep",
+    name: "Midweek Service / Bible Study",
     audience: "All Church Members",
     message:
-      "Dear beloved, don't miss our Midweek Service & Digging Deep today by 5:00 PM. Come with your Bible and notebook as we feast upon the Word of Life at RCCG Rehoboth Chapel.",
+      "Dear member, don't miss our Midweek Service & Bible Study today. Come with your Bible and notebook as we study God's Word together.",
   },
   {
     name: "First-Timer Warm Welcome",
     audience: "First-Time Visitors",
     message:
-      "Beloved Friend, thank you for worshipping with us at RCCG Rehoboth Chapel! We pray that the Lord opens up broad spaces of favor for you. If you have any prayer request, kindly reply to this message. You are always welcome!",
+      "Thank you for worshipping with us! We pray God's peace and grace abound toward you. If you have any prayer request, kindly reply to this message. You are always welcome!",
   },
   {
     name: "Birthday Blessing",
     audience: "Birthday Celebrants",
     message:
-      "Happy Birthday to our dear brother/sister! On behalf of Pastor Tosin Adewale and the entire Rehoboth Chapel family, we pray that your new year brings greater heights and supernatural speed. Keep flourishing in Jesus' name!",
+      "Happy Birthday to our dear brother/sister! On behalf of the pastoral team and our entire church family, we pray your new year brings grace, health, and joy!",
   },
 ];
 

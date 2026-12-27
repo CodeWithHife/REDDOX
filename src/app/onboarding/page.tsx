@@ -69,7 +69,7 @@ export default function OnboardingPage() {
 
   // Signed-in Church Account Details
   const [account, setAccount] = useState({
-    church: "Grace Chapel",
+    church: "Your Church",
     name: "Church Admin",
     email: "",
   });
@@ -110,7 +110,7 @@ export default function OnboardingPage() {
     let active = true;
 
     const hydrateOnboarding = async () => {
-      let resolvedChurch = "Grace Chapel";
+      let resolvedChurch = "Your Church";
       let resolvedName = user?.name || "Church Admin";
       let resolvedEmail = user?.email || "";
 
@@ -489,8 +489,7 @@ export default function OnboardingPage() {
 
       setDone(true);
       window.scrollTo(0, 0);
-      router.refresh();
-      router.push("/dashboard");
+      window.location.assign("/portal");
     } catch (error) {
       setOfflineError(error instanceof Error ? error.message : "Could not complete onboarding. Please try again.");
     } finally {
@@ -637,7 +636,7 @@ export default function OnboardingPage() {
                             id="f-pastor"
                             type="text"
                             autoComplete="name"
-                            placeholder="e.g. Pastor Tosin Adewale"
+                            placeholder="e.g. Lead Pastor / Admin Name"
                             value={formData.pastorName}
                             onChange={(e) => {
                               const updated = { ...formData, pastorName: e.target.value };

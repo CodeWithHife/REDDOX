@@ -472,6 +472,70 @@ function formatFileSize(bytes: number) {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 
+function PortalLineChart({
+  ariaLabel,
+  points,
+}: {
+  ariaLabel: string;
+  points: { label: string; value: number; displayValue: string }[];
+}) {
+  if (!points.length) return null;
+  const topY = 36;
+  const bottomY = 178;
+  const leftX = 44;
+  const rightX = 556;
+  const maxVal = Math.max(1, ...points.map((p) => p.value));
+  const stepX = points.length > 1 ? (rightX - leftX) / (points.length - 1) : 0;
+
+  const coords = points.map((p, idx) => {
+    const x = points.length === 1 ? 300 : Math.round(leftX + idx * stepX);
+    const y = Math.round(bottomY - (p.value / maxVal) * (bottomY - topY));
+    return { ...p, x, y };
+  });
+
+  const linePoints =
+    coords.length === 1
+      ? `${leftX},${coords[0].y} ${rightX},${coords[0].y}`
+      : coords.map((c) => `${c.x},${c.y}`).join(" ");
+  const polygonPoints =
+    coords.length === 1
+      ? `${leftX},${bottomY} ${leftX},${coords[0].y} ${rightX},${coords[0].y} ${rightX},${bottomY}`
+      : `${leftX},${bottomY} ${linePoints} ${rightX},${bottomY}`;
+
+  return (
+    <svg
+      role="img"
+      aria-label={ariaLabel}
+      viewBox="0 0 600 216"
+      style={{ width: "100%", height: "auto", overflow: "visible", fontSize: 12 }}
+    >
+      {[36, 84, 132, 178].map((y) => (
+        <line key={y} x1="18" x2="582" y1={y} y2={y} stroke="#F3E9EB" strokeWidth="1" />
+      ))}
+      <polygon points={polygonPoints} fill="#FBEDF0" />
+      <polyline
+        points={linePoints}
+        fill="none"
+        stroke="#8C3B55"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {coords.map((c, idx) => (
+        <g key={`${c.label}-${idx}`}>
+          <circle cx={c.x} cy={c.y} r="5" fill="#ffffff" stroke="#8C3B55" strokeWidth="3" />
+          <text x={c.x} y={Math.max(16, c.y - 12)} textAnchor="middle" fill="#2B2016" fontWeight="600">
+            {c.displayValue}
+          </text>
+          <text x={c.x} y="204" textAnchor="middle" fill="#6F5A5E">
+            {c.label}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export default function ReddoxPortalDashboard() {
   const router = useRouter();
   const { user, loading: authLoading, logout, updateCurrentUser, refreshUser } = useAuth();
@@ -3225,34 +3289,27 @@ function DashboardView({
       {/* 2-Column Grid: Attendance Chart & First-timers */}
       <div className="portal-g2">
         <div className="portal-cd">
-          <h3>Attendance summary</h3>
-          <div className="portal-ch">
-            {recentSessions.map((s: any, idx: number) => {
-              const sessTotal =
-                (s.p?.length || 0) +
-                (s.qrScans?.length || 0) +
-                (s.visitors?.length || 0);
-              const pct = memberCount
-                ? Math.min(100, Math.round((sessTotal / memberCount) * 100))
-                : sessTotal > 0
-                  ? 100
-                  : 0;
-              return (
-                <div key={s.id || idx}>
-                  <i
-                    style={
-                      {
-                        "--h": `${Math.max(pct, 4)}%`,
-                        animationDelay: `${idx * 70}ms`,
-                      } as React.CSSProperties
-                    }
-                    data-v={`${pct}% (${sessTotal})`}
-                  />
-                  <span>{s.d}</span>
-                </div>
-              );
-            })}
-          </div>
+          <h3 style={{ marginBottom: 14 }}>Attendance summary</h3>
+          {recentSessions.length ? (
+            <PortalLineChart
+              ariaLabel="Service attendance line graph"
+              points={recentSessions.map((s: any) => {
+                const sessTotal =
+                  (s.p?.length || 0) +
+                  (s.qrScans?.length || 0) +
+                  (s.visitors?.length || 0);
+                return {
+                  label: String(s.d || "").split(",")[0] || "Service",
+                  value: sessTotal,
+                  displayValue: String(sessTotal),
+                };
+              })}
+            />
+          ) : (
+            <div className="portal-emp" style={{ padding: "28px 12px" }}>
+              <p>No attendance sessions recorded yet.</p>
+            </div>
+          )}
         </div>
 
         <div className="portal-cd">
@@ -7248,32 +7305,14 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                   <span className="portal-pill ok">{sessionRows.length} services</span>
                 </div>
                 {chartSessions.length ? (
-                  <>
-                    <div className="portal-ch">
-                      {chartSessions.map((s: any, i: number) => (
-                        <div key={s.id || i}>
-                          <i
-                            style={
-                              {
-                                "--h": `${Math.max(s.pct, 8)}%`,
-                                animationDelay: `${i * 60}ms`,
-                              } as React.CSSProperties
-                            }
-                            data-v={`${s.total} worshippers (${s.pct}%)`}
-                          />
-                          <span title={s.date}>{s.date.split(",")[0]}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="portal-ch-footer">
-                      <span className="portal-ch-legend-item">
-                        <span className="portal-ch-legend-dot prev" /> Previous
-                      </span>
-                      <span className="portal-ch-legend-item">
-                        <span className="portal-ch-legend-dot cur" /> Latest ({chartSessions[chartSessions.length - 1]?.total || 0})
-                      </span>
-                    </div>
-                  </>
+                  <PortalLineChart
+                    ariaLabel="Service attendance trend line graph"
+                    points={chartSessions.map((s: any) => ({
+                      label: String(s.date || "").split(",")[0] || "Service",
+                      value: Number(s.total || 0),
+                      displayValue: String(s.total || 0),
+                    }))}
+                  />
                 ) : (
                   <div className="portal-emp" style={{ padding: "32px 12px" }}>
                     <p>No attendance sessions recorded yet.</p>
@@ -7290,22 +7329,14 @@ ${totalAttendance > 0 ? `Service attendance reached ${totalAttendance} worshippe
                   <span className="portal-pill">{memberCount} total</span>
                 </div>
                 {deptBreakdown.length ? (
-                  <div className="portal-rep-bars">
-                    {deptBreakdown.map((item) => (
-                      <div key={item.dept} className="portal-rep-bar-row">
-                        <div className="portal-rep-bar-meta">
-                          <strong>{item.dept}</strong>
-                          <span>{item.count} ({item.pct}%)</span>
-                        </div>
-                        <div className="portal-rep-bar-track">
-                          <div
-                            className="portal-rep-bar-fill"
-                            style={{ width: `${Math.max(item.pct, 4)}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <PortalLineChart
+                    ariaLabel="Ministry department line graph"
+                    points={deptBreakdown.map((item) => ({
+                      label: item.dept.length > 10 ? `${item.dept.slice(0, 9)}…` : item.dept,
+                      value: item.count,
+                      displayValue: `${item.count}`,
+                    }))}
+                  />
                 ) : (
                   <div className="portal-emp" style={{ padding: "32px 12px" }}>
                     <p>Add members to view ministry department distribution.</p>

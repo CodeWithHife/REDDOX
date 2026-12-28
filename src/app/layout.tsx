@@ -3,6 +3,12 @@ import "./globals.css";
 import Navbar from "./components/Navbar";
 import { AuthProvider } from "@/context/AuthContext";
 import { Analytics } from "@vercel/analytics/next";
+import { getSiteUrl } from "@/lib/blog";
+
+const siteUrl = getSiteUrl();
+const defaultTitle = "REDDOX — Church Management Software for Nigerian Churches";
+const defaultDescription =
+  "REDDOX is church management software built for Nigerian churches. Track Sunday attendance with multi-zone live headcounts and QR check-in, retain first-timers via WhatsApp follow-up, and manage tithes, offerings, and ministry teams in one calm workspace.";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -11,8 +17,46 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "REDDOX – Church Operations, Reimagined",
-  description: "The all-in-one church operations and member management platform. Care for people, track Sunday attendance, record tithes and giving, and streamline your ministry.",
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: defaultTitle,
+    template: "%s | REDDOX",
+  },
+  description: defaultDescription,
+  keywords: [
+    "church management software Nigeria",
+    "church attendance software Nigeria",
+    "Nigerian church admin portal",
+    "QR church check-in",
+    "first-timer follow-up WhatsApp church",
+    "church tithe and offering tracking Nigeria",
+    "REDDOX",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_NG",
+    url: siteUrl,
+    siteName: "REDDOX",
+    title: defaultTitle,
+    description: defaultDescription,
+    images: [
+      {
+        url: "/reddox-logo.png",
+        width: 1200,
+        height: 630,
+        alt: "REDDOX — Church Management Software for Nigerian Churches",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: defaultTitle,
+    description: defaultDescription,
+    images: ["/reddox-logo.png"],
+  },
   icons: {
     icon: "/logo.png",
     shortcut: "/logo.png",

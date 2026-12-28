@@ -334,6 +334,7 @@ export default function ChurchManagerLanding() {
             <a href="#home">Home</a>
             <a href="#features">Features</a>
             <a href="#how">How It Works</a>
+            <Link href="/blog">Blog</Link>
             <a href="#faq">FAQ</a>
             <a href="#contact">Contact</a>
           </div>
@@ -372,6 +373,7 @@ export default function ChurchManagerLanding() {
             <a href="#home">Home</a>
             <a href="#features">Features</a>
             <a href="#how">How It Works</a>
+            <Link href="/blog">Blog</Link>
             <a href="#faq">FAQ</a>
             <a href="#contact">Contact</a>
           </div>
@@ -1159,6 +1161,7 @@ export default function ChurchManagerLanding() {
               <a href="#features">Features</a>
               <a href="#how">How It Works</a>
               <a href="#security">Security</a>
+              <Link href="/blog">Blog</Link>
             </div>
             <div>
               <h4>Support</h4>

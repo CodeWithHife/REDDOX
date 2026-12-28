@@ -5,19 +5,19 @@ export function getSiteUrl(): string {
     process.env.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : undefined,
-    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
   ];
 
   for (const raw of candidates) {
     const val = (raw || "").trim().replace(/\/+$/, "");
     if (!val) continue;
+    if (/localhost|127\.0\.0\.1/i.test(val)) continue;
     if (/^https?:\/\/(your-site\.)?vercel\.app$/i.test(val)) continue;
     if (val.startsWith("http://") || val.startsWith("https://")) {
       return val;
     }
   }
 
-  return "https://reddox.app";
+  return "https://reddox-one.vercel.app";
 }
 
 export type BlogBlock =

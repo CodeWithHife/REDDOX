@@ -236,7 +236,7 @@ export default function AdminMembersPage() {
                     <a
                       href={`https://wa.me/${m.phone.replace(/[^0-9]/g, "")}?text=Calvary%20greetings%20${encodeURIComponent(
                         m.name
-                      )},%20wishing%20you%20God's%20abundant%20blessings%20from%20RCCG%20Rehoboth%20Chapel.`}
+                      )},%20wishing%20you%20God's%20abundant%20blessings%20from%20our%20church%20family.`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 rounded-lg text-xs font-semibold inline-flex items-center gap-1"

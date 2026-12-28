@@ -127,7 +127,7 @@ export default function MyProfilePage() {
                 onChange={(e) => setDepartment(e.target.value)}
                 className="w-full bg-[#0B1E3D] border border-white/15 focus:border-[#D4AF37] rounded-xl px-4 py-3 text-white text-sm focus:outline-none transition-colors cursor-pointer"
               >
-                <option value="Choir">Choir (Voices of Rehoboth)</option>
+                <option value="Choir">Choir &amp; Worship</option>
                 <option value="Ushering">Ushering &amp; Protocol</option>
                 <option value="Drama">Drama Ministry</option>
                 <option value="Prayer Force">Prayer Force / Intercessory</option>

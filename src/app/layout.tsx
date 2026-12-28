@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import Navbar from "./components/Navbar";
 import { AuthProvider } from "@/context/AuthContext";
 import { Analytics } from "@vercel/analytics/next";
 import { getSiteUrl } from "@/lib/blog";
@@ -81,7 +80,6 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-[#0B1E3D] text-white">
         <AuthProvider>
-          <Navbar />
           <main className="flex-1">{children}</main>
         </AuthProvider>
         <Analytics />

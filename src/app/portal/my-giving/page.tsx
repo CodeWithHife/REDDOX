@@ -183,7 +183,7 @@ export default function MyGivingPage() {
                   <option value="Tithe">Tithe (10%)</option>
                   <option value="Sunday Offering">Sunday Offering</option>
                   <option value="Thanksgiving">Thanksgiving</option>
-                  <option value="Project Rehoboth">Project Rehoboth</option>
+                  <option value="Building & Projects">Building &amp; Projects</option>
                   <option value="Missions">Missions &amp; Outreach</option>
                   <option value="Special Seed">Special Seed</option>
                 </select>

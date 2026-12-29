@@ -4874,7 +4874,7 @@ _Prepared by ${churchName || "Church"} Administration._`;
                         <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                           <input
                             type="url"
-                            placeholder="https://your-site.vercel.app"
+                            placeholder="https://reddox.app"
                             value={customDomainInput}
                             onChange={(e) => setCustomDomainInput(e.target.value)}
                             style={{

@@ -410,9 +410,10 @@ export default function ChurchManagerLanding() {
         </div>
         <div className="w">
           <h1>
-            Less paperwork.{" "}
-            <br className="hero-br" />
-            More <em>shepherding</em>.
+            <span className="hero-line">Less paperwork.</span>
+            <span className="hero-line">
+              More <em>shepherding</em>.
+            </span>
           </h1>
           <p className="l">
             Bring member care, Sunday attendance, live usher headcounts, tithe and

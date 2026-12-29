@@ -403,6 +403,10 @@ h1 u {
   text-decoration: none;
 }
 
+.hero-line {
+  display: block;
+}
+
 .hero p.l {
   max-width: 560px;
   margin: 0 auto 26px;
@@ -2027,9 +2031,6 @@ footer {
     line-height: 1.25;
     margin: 0 auto 18px;
     letter-spacing: -0.015em;
-  }
-  .hero-br {
-    display: none;
   }
   .hero p.l {
     font-size: 15px;

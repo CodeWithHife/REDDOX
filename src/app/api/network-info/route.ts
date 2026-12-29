@@ -5,22 +5,24 @@ export async function GET(request: Request) {
   const rawConfiguredUrl =
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "");
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "");
 
-  const isBareOrPlaceholderVercel = (val: string) =>
-    /^https?:\/\/(your-site\.)?vercel\.app\/?$/i.test(val.trim());
+  const isLocalOrVercel = (val: string) =>
+    /localhost|127\.0\.0\.1|\.vercel\.app\/?$/i.test(val.trim());
 
   const forwardedHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
   const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
   const requestHostOrigin =
-    forwardedHost && !/localhost|127\.0\.0\.1/i.test(forwardedHost)
+    forwardedHost && !isLocalOrVercel(forwardedHost)
       ? `${forwardedProto}://${forwardedHost}`
       : "";
 
   const configuredPublicUrl =
-    rawConfiguredUrl && !isBareOrPlaceholderVercel(rawConfiguredUrl)
-      ? rawConfiguredUrl
-      : requestHostOrigin;
+    rawConfiguredUrl && !isLocalOrVercel(rawConfiguredUrl)
+      ? rawConfiguredUrl.trim().replace(/\/+$/, "")
+      : requestHostOrigin || "https://reddox.app";
 
   const url = new URL(request.url);
   const port = url.port || "3000";

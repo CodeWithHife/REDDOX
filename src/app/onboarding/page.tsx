@@ -45,6 +45,7 @@ const CURRENCIES = [
 const ONBOARDING_STORAGE_KEY = "reddox-onboarding-draft";
 
 export interface OnboardingData {
+  churchName: string;
   pastorName: string;
   addr: string;
   city: string;
@@ -83,6 +84,7 @@ export default function OnboardingPage() {
 
   // Form State
   const [formData, setFormData] = useState<OnboardingData>({
+    churchName: "",
     pastorName: "",
     addr: "",
     city: "",
@@ -150,6 +152,9 @@ export default function OnboardingPage() {
         email: resolvedEmail,
       });
 
+      const realPastorName =
+        resolvedName && resolvedName !== "Church Admin" ? resolvedName : "";
+
       if (typeof window !== "undefined") {
         try {
           const draft = localStorage.getItem(ONBOARDING_STORAGE_KEY);
@@ -159,10 +164,17 @@ export default function OnboardingPage() {
               setFormData((prev) => ({
                 ...prev,
                 ...parsed.d,
-                pastorName: parsed.d.pastorName || resolvedName,
+                churchName:
+                  parsed.d.churchName ||
+                  (resolvedChurch !== "Your Church" ? resolvedChurch : ""),
+                pastorName: parsed.d.pastorName || realPastorName,
               }));
             } else {
-              setFormData((prev) => ({ ...prev, pastorName: resolvedName }));
+              setFormData((prev) => ({
+                ...prev,
+                churchName: resolvedChurch !== "Your Church" ? resolvedChurch : "",
+                pastorName: realPastorName,
+              }));
             }
             if (parsed.step && parsed.step >= 1 && parsed.step <= 3) setStep(parsed.step);
             return;
@@ -174,7 +186,9 @@ export default function OnboardingPage() {
 
       setFormData((prev) => ({
         ...prev,
-        pastorName: prev.pastorName || resolvedName,
+        churchName:
+          prev.churchName || (resolvedChurch !== "Your Church" ? resolvedChurch : ""),
+        pastorName: prev.pastorName || realPastorName,
       }));
     };
 
@@ -210,10 +224,28 @@ export default function OnboardingPage() {
     );
   };
 
-  // Step 1 Validation
+  const scrollToFirstError = () => {
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      const firstBad = document.querySelector(".ob-fi.bad input, .ob-fi.bad select") as HTMLElement | null;
+      if (firstBad) {
+        firstBad.scrollIntoView({ behavior: "smooth", block: "center" });
+        firstBad.focus({ preventScroll: true });
+      }
+    });
+  };
+
+  // Step 1 Validation — every important leadership & location field is mandatory
   const validateStep1 = () => {
     const errs: Record<string, string> = {};
-    if ((formData.pastorName || account.name).trim().length < 2) {
+    const resolvedChurchName = (
+      formData.churchName ||
+      (account.church !== "Your Church" ? account.church : "")
+    ).trim();
+    if (resolvedChurchName.length < 2) {
+      errs.churchName = "Enter your church’s full name (at least 2 characters).";
+    }
+    if (formData.pastorName.trim().length < 2) {
       errs.pastorName = "Enter the Lead Pastor or primary administrator's full name.";
     }
     if (formData.addr.trim().length < 5) {
@@ -221,6 +253,9 @@ export default function OnboardingPage() {
     }
     if (formData.city.trim().length < 2) {
       errs.city = "Enter the city or town where your church is located.";
+    }
+    if (formData.stateRegion.trim().length < 2) {
+      errs.stateRegion = "Enter the state or region where your church is located.";
     }
 
     const cleanPhone = formData.phone.trim();
@@ -230,26 +265,44 @@ export default function OnboardingPage() {
       errs.phone = "Enter a valid Nigerian phone number (e.g. 0803 123 4567 or +234 803 123 4567).";
     }
 
-    if (formData.den === "Other" && formData.denO.trim().length > 60) {
-      errs.denO = "Keep this under 60 characters.";
+    if (!formData.den.trim()) {
+      errs.den = "Select your church denomination.";
+    } else if (formData.den === "Other") {
+      if (formData.denO.trim().length < 2) {
+        errs.denO = "Enter your church denomination name.";
+      } else if (formData.denO.trim().length > 60) {
+        errs.denO = "Keep this under 60 characters.";
+      }
     }
 
     return errs;
   };
 
-  // Step 2 Validation
+  // Step 2 Validation — congregation size, branches, worship schedule, currency required
   const validateStep2 = () => {
     const errs: Record<string, string> = {};
-    if (formData.members !== "") {
-      const num = Number(formData.members);
-      if (isNaN(num) || num < 0 || num > 1000000) {
-        errs.members = "Enter a whole number, or leave it blank.";
-      }
+    const rawMembers = formData.members.trim();
+    const num = Number(rawMembers);
+    if (!rawMembers || isNaN(num) || !Number.isInteger(num) || num < 1 || num > 1000000) {
+      errs.members = "Enter your approximate number of members (at least 1).";
     }
 
-    const brNum = Number(formData.branches);
-    if (isNaN(brNum) || brNum < 1 || brNum > 50) {
-      errs.branches = "Enter a number of branches from 1 to 50.";
+    const rawBranches = formData.branches.trim();
+    const brNum = Number(rawBranches);
+    if (!rawBranches || isNaN(brNum) || !Number.isInteger(brNum) || brNum < 1 || brNum > 50) {
+      errs.branches = "Enter a whole number of branches from 1 to 50.";
+    }
+
+    if (!formData.serviceTime.trim()) {
+      errs.serviceTime = "Select your main Sunday service time.";
+    }
+
+    if (!formData.currency.trim()) {
+      errs.currency = "Select your ledger currency.";
+    }
+
+    if (formData.imp === "yes" && (!formData.importedMembers || formData.importedMembers.length === 0)) {
+      errs.spreadsheet = "Upload your member spreadsheet, or select 'No, start at zero'.";
     }
 
     return errs;
@@ -261,7 +314,10 @@ export default function OnboardingPage() {
     if (step === 1) {
       const errs1 = validateStep1();
       setErrors(errs1);
-      if (Object.keys(errs1).length > 0) return;
+      if (Object.keys(errs1).length > 0) {
+        scrollToFirstError();
+        return;
+      }
       setDirection("fw");
       setStep(2);
       saveDraft(formData, 2);
@@ -272,7 +328,11 @@ export default function OnboardingPage() {
     if (step === 2) {
       const errs2 = validateStep2();
       setErrors(errs2);
-      if (Object.keys(errs2).length > 0) return;
+      if (errs2.spreadsheet) setSpreadsheetError(errs2.spreadsheet);
+      if (Object.keys(errs2).length > 0) {
+        scrollToFirstError();
+        return;
+      }
       setDirection("fw");
       setStep(3);
       saveDraft(formData, 3);
@@ -289,20 +349,6 @@ export default function OnboardingPage() {
     const nextS = targetStep || step - 1;
     setStep(nextS);
     saveDraft(formData, nextS);
-    window.scrollTo(0, 0);
-  };
-
-  const handleSkipStep2 = () => {
-    const updated: OnboardingData = {
-      ...formData,
-      members: "",
-      branches: formData.branches || "1",
-    };
-    setFormData(updated);
-    setErrors({});
-    setDirection("fw");
-    setStep(3);
-    saveDraft(updated, 3);
     window.scrollTo(0, 0);
   };
 
@@ -352,6 +398,8 @@ export default function OnboardingPage() {
         members: formData.members || String(parsed.length),
       };
       setFormData(updated);
+      setSpreadsheetError("");
+      if (errors.spreadsheet) setErrors({ ...errors, spreadsheet: "" });
       saveDraft(updated, step);
     } catch (err) {
       setSpreadsheetError(err instanceof Error ? err.message : "Could not read spreadsheet.");
@@ -385,14 +433,17 @@ export default function OnboardingPage() {
       setErrors(errs1);
       setDirection("bw");
       setStep(1);
+      scrollToFirstError();
       return;
     }
 
     const errs2 = validateStep2();
     if (Object.keys(errs2).length > 0) {
       setErrors(errs2);
+      if (errs2.spreadsheet) setSpreadsheetError(errs2.spreadsheet);
       setDirection("bw");
       setStep(2);
+      scrollToFirstError();
       return;
     }
 
@@ -412,17 +463,18 @@ export default function OnboardingPage() {
       }
 
       const userId = authData.user.id;
+      const resolvedChurchName =
+        formData.churchName.trim() ||
+        (account.church !== "Your Church" ? account.church : "");
       const resolvedOwnerName = formData.pastorName.trim() || account.name;
       const denomination =
-        formData.den === "Other" ? formData.denO || "Other" : formData.den || "Pentecostal";
-      const fullCity = formData.stateRegion.trim()
-        ? `${formData.city.trim()}, ${formData.stateRegion.trim()}`
-        : formData.city.trim();
+        formData.den === "Other" ? formData.denO.trim() : formData.den.trim();
+      const fullCity = `${formData.city.trim()}, ${formData.stateRegion.trim()}`;
 
       const { data: church, error: churchError } = await supabase
         .from("churches")
         .insert({
-          name: account.church,
+          name: resolvedChurchName,
           address: formData.addr.trim(),
           city: fullCity,
           phone: formData.phone.trim(),
@@ -463,7 +515,7 @@ export default function OnboardingPage() {
       }
 
       const profile = {
-        churchName: account.church,
+        churchName: resolvedChurchName,
         pastorName: resolvedOwnerName,
         contactEmail: account.email,
         address: formData.addr.trim(),
@@ -473,7 +525,7 @@ export default function OnboardingPage() {
         branchesCount: parseInt(formData.branches, 10) || 1,
         serviceTime: formData.serviceTime || "09:00 AM",
         currency: formData.currency || "NGN",
-        approximateMembers: formData.members ? parseInt(formData.members, 10) : 0,
+        approximateMembers: parseInt(formData.members, 10) || 0,
         importPreference: formData.imp,
         logoUrl: formData.logoUrl,
         onboardedAt: new Date().toISOString(),
@@ -497,8 +549,11 @@ export default function OnboardingPage() {
     }
   };
 
+  const resolvedChurchDisplay =
+    formData.churchName.trim() || account.church;
+
   const denominationDisplay =
-    formData.den === "Other" ? formData.denO || "Other" : formData.den;
+    formData.den === "Other" ? formData.denO.trim() : formData.den;
 
   const ownerDisplayName = formData.pastorName.trim() || account.name;
 
@@ -538,7 +593,7 @@ export default function OnboardingPage() {
               <div className="ob-eyebrow">Workspace ready</div>
               <h1>Welcome to REDDOX, {ownerDisplayName.split(" ").pop()}</h1>
               <p className="ob-sub" style={{ maxWidth: 460, margin: "0 auto" }}>
-                <b>{account.church}</b>’s General Admin workspace is set up and ready.
+                <b>{resolvedChurchDisplay}</b>’s General Admin workspace is set up and ready.
               </p>
               <div className="ob-acts">
                 <button
@@ -609,9 +664,9 @@ export default function OnboardingPage() {
 
                     {/* Verified Account Banner */}
                     <div className="ob-acct">
-                      <span className="ob-a">{getInitials(account.church)}</span>
+                      <span className="ob-a">{getInitials(resolvedChurchDisplay)}</span>
                       <div>
-                        <b>{account.church}</b>
+                        <b>{resolvedChurchDisplay}</b>
                         <small>
                           General Admin · {account.email || "Verified account"}
                         </small>
@@ -626,17 +681,38 @@ export default function OnboardingPage() {
                     <div className="ob-sec">
                       <div className="ob-sec-hd">
                         <span className="ob-sec-title">1. Leadership &amp; Contact</span>
-                        <span className="ob-sec-sub">Primary workspace owner</span>
+                        <span className="ob-sec-sub">All fields required</span>
                       </div>
+
+                      {(!account.church || account.church === "Your Church" || errors.churchName) && (
+                        <div className={`ob-fi ${errors.churchName ? "bad" : ""}`}>
+                          <label htmlFor="f-church-name">Church Name *</label>
+                          <input
+                            id="f-church-name"
+                            type="text"
+                            required
+                            placeholder="e.g. Living Faith Chapel, Abeokuta"
+                            value={formData.churchName}
+                            onChange={(e) => {
+                              const updated = { ...formData, churchName: e.target.value };
+                              setFormData(updated);
+                              if (errors.churchName) setErrors({ ...errors, churchName: "" });
+                              saveDraft(updated, 1);
+                            }}
+                          />
+                          <div className="ob-er">{errors.churchName}</div>
+                        </div>
+                      )}
 
                       <div className="ob-g2">
                         <div className={`ob-fi ${errors.pastorName ? "bad" : ""}`}>
-                          <label htmlFor="f-pastor">Lead Pastor / Admin Name</label>
+                          <label htmlFor="f-pastor">Lead Pastor / Admin Name *</label>
                           <input
                             id="f-pastor"
                             type="text"
+                            required
                             autoComplete="name"
-                            placeholder="e.g. Lead Pastor / Admin Name"
+                            placeholder="e.g. Pastor Daniel Adeyemi"
                             value={formData.pastorName}
                             onChange={(e) => {
                               const updated = { ...formData, pastorName: e.target.value };
@@ -649,10 +725,11 @@ export default function OnboardingPage() {
                         </div>
 
                         <div className={`ob-fi ${errors.phone ? "bad" : ""}`}>
-                          <label htmlFor="f-phone">Church Phone / WhatsApp</label>
+                          <label htmlFor="f-phone">Church Phone / WhatsApp *</label>
                           <input
                             id="f-phone"
                             type="tel"
+                            required
                             autoComplete="tel"
                             placeholder="0803 123 4567"
                             value={formData.phone}
@@ -684,10 +761,11 @@ export default function OnboardingPage() {
                       </div>
 
                       <div className={`ob-fi ${errors.addr ? "bad" : ""}`}>
-                        <label htmlFor="f-addr">Street address or landmark</label>
+                        <label htmlFor="f-addr">Street address or landmark *</label>
                         <input
                           id="f-addr"
                           type="text"
+                          required
                           autoComplete="street-address"
                           placeholder="e.g. Plot 14 Redemption Way, Leme"
                           value={formData.addr}
@@ -703,10 +781,11 @@ export default function OnboardingPage() {
 
                       <div className="ob-g2">
                         <div className={`ob-fi ${errors.city ? "bad" : ""}`}>
-                          <label htmlFor="f-city">City / Town</label>
+                          <label htmlFor="f-city">City / Town *</label>
                           <input
                             id="f-city"
                             type="text"
+                            required
                             autoComplete="address-level2"
                             placeholder="e.g. Abeokuta"
                             value={formData.city}
@@ -720,60 +799,58 @@ export default function OnboardingPage() {
                           <div className="ob-er">{errors.city}</div>
                         </div>
 
-                        <div className="ob-fi">
-                          <label htmlFor="f-state">
-                            <span>State / Region</span>
-                            <span className="ob-opt">Optional</span>
-                          </label>
+                        <div className={`ob-fi ${errors.stateRegion ? "bad" : ""}`}>
+                          <label htmlFor="f-state">State / Region *</label>
                           <input
                             id="f-state"
                             type="text"
+                            required
                             autoComplete="address-level1"
                             placeholder="e.g. Ogun State"
                             value={formData.stateRegion}
                             onChange={(e) => {
                               const updated = { ...formData, stateRegion: e.target.value };
                               setFormData(updated);
+                              if (errors.stateRegion) setErrors({ ...errors, stateRegion: "" });
                               saveDraft(updated, 1);
                             }}
                           />
+                          <div className="ob-er">{errors.stateRegion}</div>
                         </div>
                       </div>
 
                       <div className="ob-g2">
-                        <div className="ob-fi">
-                          <label htmlFor="f-den">
-                            <span>Denomination</span>
-                            <span className="ob-opt">Optional</span>
-                          </label>
+                        <div className={`ob-fi ${errors.den ? "bad" : ""}`}>
+                          <label htmlFor="f-den">Denomination *</label>
                           <select
                             id="f-den"
+                            required
                             value={formData.den}
                             onChange={(e) => {
                               const updated = { ...formData, den: e.target.value };
                               setFormData(updated);
+                              if (errors.den) setErrors({ ...errors, den: "" });
                               saveDraft(updated, 1);
                             }}
                           >
-                            <option value="">Select (optional)</option>
+                            <option value="">Select denomination</option>
                             {DENOMINATIONS.map((d) => (
                               <option key={d} value={d}>
                                 {d}
                               </option>
                             ))}
                           </select>
+                          <div className="ob-er">{errors.den}</div>
                         </div>
 
                         {formData.den === "Other" ? (
                           <div className={`ob-fi ${errors.denO ? "bad" : ""}`}>
-                            <label htmlFor="f-denO">
-                              <span>Your denomination</span>
-                              <span className="ob-opt">Optional</span>
-                            </label>
+                            <label htmlFor="f-denO">Your denomination *</label>
                             <input
                               id="f-denO"
                               type="text"
-                              placeholder="Type it here"
+                              required
+                              placeholder="Type your denomination"
                               value={formData.denO}
                               onChange={(e) => {
                                 const updated = { ...formData, denO: e.target.value };
@@ -900,15 +977,13 @@ export default function OnboardingPage() {
 
                       <div className="ob-g2">
                         <div className={`ob-fi ${errors.members ? "bad" : ""}`}>
-                          <label htmlFor="f-members">
-                            <span>Approximate members</span>
-                            <span className="ob-opt">Optional</span>
-                          </label>
+                          <label htmlFor="f-members">Approximate members *</label>
                           <input
                             id="f-members"
                             type="number"
+                            required
                             inputMode="numeric"
-                            min="0"
+                            min="1"
                             placeholder="e.g. 120"
                             value={formData.members}
                             onChange={(e) => {
@@ -922,7 +997,7 @@ export default function OnboardingPage() {
                         </div>
 
                         <div className={`ob-fi ${errors.branches ? "bad" : ""}`}>
-                          <label htmlFor="f-branches">Number of branches</label>
+                          <label htmlFor="f-branches">Number of branches *</label>
                           <div className="ob-num">
                             <button
                               type="button"
@@ -932,6 +1007,7 @@ export default function OnboardingPage() {
                                 const nextVal = Math.max(1, current - 1);
                                 const updated = { ...formData, branches: String(nextVal) };
                                 setFormData(updated);
+                                if (errors.branches) setErrors({ ...errors, branches: "" });
                                 saveDraft(updated, 2);
                               }}
                             >
@@ -940,6 +1016,7 @@ export default function OnboardingPage() {
                             <input
                               id="f-branches"
                               type="number"
+                              required
                               inputMode="numeric"
                               min="1"
                               max="50"
@@ -947,6 +1024,7 @@ export default function OnboardingPage() {
                               onChange={(e) => {
                                 const updated = { ...formData, branches: e.target.value };
                                 setFormData(updated);
+                                if (errors.branches) setErrors({ ...errors, branches: "" });
                                 saveDraft(updated, 2);
                               }}
                             />
@@ -958,6 +1036,7 @@ export default function OnboardingPage() {
                                 const nextVal = Math.min(50, current + 1);
                                 const updated = { ...formData, branches: String(nextVal) };
                                 setFormData(updated);
+                                if (errors.branches) setErrors({ ...errors, branches: "" });
                                 saveDraft(updated, 2);
                               }}
                             >
@@ -969,14 +1048,16 @@ export default function OnboardingPage() {
                       </div>
 
                       <div className="ob-g2">
-                        <div className="ob-fi">
-                          <label htmlFor="f-service-time">Main Sunday service time</label>
+                        <div className={`ob-fi ${errors.serviceTime ? "bad" : ""}`}>
+                          <label htmlFor="f-service-time">Main Sunday service time *</label>
                           <select
                             id="f-service-time"
+                            required
                             value={formData.serviceTime}
                             onChange={(e) => {
                               const updated = { ...formData, serviceTime: e.target.value };
                               setFormData(updated);
+                              if (errors.serviceTime) setErrors({ ...errors, serviceTime: "" });
                               saveDraft(updated, 2);
                             }}
                           >
@@ -986,16 +1067,19 @@ export default function OnboardingPage() {
                               </option>
                             ))}
                           </select>
+                          <div className="ob-er">{errors.serviceTime}</div>
                         </div>
 
-                        <div className="ob-fi">
-                          <label htmlFor="f-currency">Ledger currency</label>
+                        <div className={`ob-fi ${errors.currency ? "bad" : ""}`}>
+                          <label htmlFor="f-currency">Ledger currency *</label>
                           <select
                             id="f-currency"
+                            required
                             value={formData.currency}
                             onChange={(e) => {
                               const updated = { ...formData, currency: e.target.value };
                               setFormData(updated);
+                              if (errors.currency) setErrors({ ...errors, currency: "" });
                               saveDraft(updated, 2);
                             }}
                           >
@@ -1005,6 +1089,7 @@ export default function OnboardingPage() {
                               </option>
                             ))}
                           </select>
+                          <div className="ob-er">{errors.currency}</div>
                         </div>
                       </div>
                     </div>
@@ -1053,6 +1138,8 @@ export default function OnboardingPage() {
                             onClick={() => {
                               const updated = { ...formData, imp: "no" as const };
                               setFormData(updated);
+                              setSpreadsheetError("");
+                              if (errors.spreadsheet) setErrors({ ...errors, spreadsheet: "" });
                               saveDraft(updated, 2);
                             }}
                           >
@@ -1183,13 +1270,6 @@ export default function OnboardingPage() {
                         Back
                       </button>
                       <div className="ob-r">
-                        <button
-                          type="button"
-                          className="ob-lk"
-                          onClick={handleSkipStep2}
-                        >
-                          Skip for now
-                        </button>
                         <button type="submit" className="ob-btn p" id="nx">
                           <span>Continue</span>
                           <svg viewBox="0 0 24 24">
@@ -1238,7 +1318,7 @@ export default function OnboardingPage() {
                       <dl>
                         <div className="ob-r">
                           <dt>Church name</dt>
-                          <dd>{account.church}</dd>
+                          <dd>{resolvedChurchDisplay}</dd>
                         </div>
                         <div className="ob-r">
                           <dt>Workspace owner</dt>

@@ -34,19 +34,19 @@ export async function generateMetadata({
   }
 
   const siteUrl = getSiteUrl();
-  const canonicalPath = `/blog/${post.slug}`;
+  const canonicalUrl = `${siteUrl}/blog/${post.slug}`;
 
   return {
     title: post.title,
     description: post.metaDescription,
     keywords: post.keywords,
     alternates: {
-      canonical: canonicalPath,
+      canonical: canonicalUrl,
     },
     openGraph: {
       type: "article",
       locale: "en_NG",
-      url: `${siteUrl}${canonicalPath}`,
+      url: canonicalUrl,
       siteName: "REDDOX",
       title: post.title,
       description: post.metaDescription,
@@ -54,7 +54,7 @@ export async function generateMetadata({
       authors: [post.author],
       images: [
         {
-          url: "/reddox-logo.png",
+          url: `${siteUrl}/reddox-logo.png`,
           width: 1200,
           height: 630,
           alt: post.title,
@@ -65,7 +65,7 @@ export async function generateMetadata({
       card: "summary_large_image",
       title: post.title,
       description: post.metaDescription,
-      images: ["/reddox-logo.png"],
+      images: [`${siteUrl}/reddox-logo.png`],
     },
   };
 }
@@ -117,18 +117,23 @@ export default async function BlogArticlePage({ params }: BlogPostPageProps) {
 
   const articleSchema = {
     "@context": "https://schema.org",
-    "@type": "Article",
+    "@type": "BlogPosting",
     headline: post.title,
     description: post.metaDescription,
+    url: articleUrl,
     datePublished: post.publishedAt,
     dateModified: post.publishedAt,
+    articleSection: post.category,
+    keywords: post.keywords.join(", "),
     author: {
       "@type": "Organization",
       name: post.author,
+      url: siteUrl,
     },
     publisher: {
       "@type": "Organization",
       name: "REDDOX",
+      url: siteUrl,
       logo: {
         "@type": "ImageObject",
         url: `${siteUrl}/logo.png`,
@@ -178,52 +183,42 @@ export default async function BlogArticlePage({ params }: BlogPostPageProps) {
           </div>
 
           <div className="blog-cta-box">
-            <h2>Start using REDDOX in your church today</h2>
-            <p>
-              Set up your church workspace in under two minutes—track multi-zone
-              Sunday attendance, QR check-ins, and 5-day WhatsApp visitor
-              follow-up from any phone.
-            </p>
-            <Link href="/auth#signup" className="blog-cta-btn">
-              Create Your Free Church Account
-              <span aria-hidden="true">&rarr;</span>
-            </Link>
+            <h2>{post.ctaTitle}</h2>
+            <p>{post.ctaDescription}</p>
+            <div className="blog-cta-actions">
+              <a href="https://reddox.app" className="blog-cta-btn">
+                <span>{post.ctaLabel}</span>
+                <span aria-hidden="true">&rarr;</span>
+              </a>
+              <Link href="/auth#signup" className="blog-cta-btn-ghost">
+                Start Free Sign Up
+              </Link>
+            </div>
           </div>
         </article>
 
         {otherArticles.length > 0 ? (
-          <section style={{ marginTop: "36px" }} aria-label="More articles">
-            <h2
-              style={{
-                fontFamily: "var(--font-serif)",
-                fontSize: "22px",
-                margin: "0 0 14px",
-                color: "var(--tx)",
-              }}
-            >
-              More from the REDDOX Blog
-            </h2>
-            <div style={{ display: "grid", gap: "16px" }}>
+          <section className="blog-more-section" aria-label="More articles">
+            <h2 className="blog-more-heading">More from the REDDOX Blog</h2>
+            <div className="blog-more-grid">
               {otherArticles.map((other) => (
                 <Link
                   key={other.slug}
                   href={`/blog/${other.slug}`}
-                  className="blog-card"
-                  style={{ padding: "20px 22px" }}
+                  className="blog-card blog-more-card"
                 >
-                  <div>
-                    <span className="blog-cat-pill">{other.category}</span>
-                    <h3
-                      style={{
-                        fontFamily: "var(--font-serif)",
-                        fontSize: "20px",
-                        margin: "10px 0 6px",
-                        color: "var(--tx)",
-                      }}
-                    >
-                      {other.title}
-                    </h3>
-                    <p style={{ fontSize: "14.5px" }}>{other.metaDescription}</p>
+                  <div className="blog-card-body">
+                    <div className="blog-meta-row">
+                      <span className="blog-cat-pill">{other.category}</span>
+                      <span>{other.readingTime}</span>
+                    </div>
+                    <h3>{other.title}</h3>
+                    <p>{other.metaDescription}</p>
+                  </div>
+                  <div className="blog-card-foot">
+                    <span className="blog-read-more">
+                      Read article <span aria-hidden="true">&rarr;</span>
+                    </span>
                   </div>
                 </Link>
               ))}

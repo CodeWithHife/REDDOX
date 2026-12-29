@@ -2,8 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy | REDDOX",
+  title: "Privacy Policy",
   description: "How REDDOX collects, isolates, protects, and manages church workspace, staff, member, visitor, and attendance data.",
+  alternates: {
+    canonical: "/privacy",
+  },
 };
 
 export default function PrivacyPolicyPage() {

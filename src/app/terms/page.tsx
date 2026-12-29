@@ -2,8 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Terms of Service | REDDOX",
+  title: "Terms of Service",
   description: "Terms of Service governing church workspaces, staff accounts, and subscriptions on REDDOX.",
+  alternates: {
+    canonical: "/terms",
+  },
 };
 
 export default function TermsOfServicePage() {

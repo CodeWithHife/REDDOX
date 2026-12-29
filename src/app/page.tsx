@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import ChurchManagerLanding from "./components/ChurchManagerLanding";
-import { getSiteUrl } from "@/lib/blog";
 
-const siteUrl = getSiteUrl();
+const siteUrl = "https://reddox.app";
 const pageTitle = "REDDOX — Church Management Software for Nigerian Churches";
 const pageDescription =
   "All-in-one church management software for Nigerian churches: live multi-zone Sunday attendance headcounts, QR check-in, 5-day WhatsApp first-timer follow-up, tithes and offerings tracking, and ministry team workspaces.";
@@ -11,12 +10,12 @@ export const metadata: Metadata = {
   title: pageTitle,
   description: pageDescription,
   alternates: {
-    canonical: "/",
+    canonical: "https://reddox.app",
   },
   openGraph: {
     type: "website",
     locale: "en_NG",
-    url: `${siteUrl}/`,
+    url: "https://reddox.app",
     siteName: "REDDOX",
     title: pageTitle,
     description: pageDescription,

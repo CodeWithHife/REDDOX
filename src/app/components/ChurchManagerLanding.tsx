@@ -902,7 +902,7 @@ export default function ChurchManagerLanding() {
               <h3>First-timers slip away</h3>
               <p>
                 Without a simple follow-up, new visitors come once and are never
-                contactated again.
+                contacted again.
               </p>
             </div>
             <div className="c rv" style={{ "--d": "180ms" } as React.CSSProperties}>

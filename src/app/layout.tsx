@@ -2,9 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import { Analytics } from "@vercel/analytics/next";
-import { getSiteUrl } from "@/lib/blog";
 
-const siteUrl = getSiteUrl();
+const siteUrl = "https://reddox.app";
 const defaultTitle = "REDDOX — Church Management Software for Nigerian Churches";
 const defaultDescription =
   "REDDOX is church management software built for Nigerian churches. Track Sunday attendance with multi-zone live headcounts and QR check-in, retain first-timers via WhatsApp follow-up, and manage tithes, offerings, and ministry teams in one calm workspace.";
@@ -16,7 +15,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL("https://reddox.app"),
   title: {
     default: defaultTitle,
     template: "%s | REDDOX",

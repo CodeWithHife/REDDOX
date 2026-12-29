@@ -407,7 +407,7 @@ function ChurchMemoryContent() {
       <div className="portal-app">
         {/* Sticky Left Sidebar */}
         <aside className={`portal-sb ${sidebarOpen ? "open" : ""}`} id="church-memory-sb">
-          <Link href="/portal" className="portal-brand">
+          <Link href="/dashboard" className="portal-brand">
             <span className="portal-logo-box">
               <Image
                 src="/logo.png"
@@ -445,7 +445,7 @@ function ChurchMemoryContent() {
 
             <div className="portal-dd-sep" style={{ margin: "10px 4px" }} />
 
-            <Link href="/portal" className="portal-out">
+            <Link href="/dashboard" className="portal-out">
               <Icon name="arrowLeft" size={17} />
               <span>Back to Dashboard</span>
             </Link>
@@ -482,7 +482,7 @@ function ChurchMemoryContent() {
               <Icon name="menu" />
             </button>
 
-            <Link href="/portal" className="portal-chb" style={{ textDecoration: "none" }} title="Return to main Dashboard">
+            <Link href="/dashboard" className="portal-chb" style={{ textDecoration: "none" }} title="Return to main Dashboard">
               <span className="portal-chb-badge">CM</span>
               <div className="portal-chb-text">
                 <span className="portal-chb-name">Church Memory</span>
@@ -525,7 +525,7 @@ function ChurchMemoryContent() {
             </div>
 
             <div className="portal-tr">
-              <Link href="/portal" className="portal-btn sm">
+              <Link href="/dashboard" className="portal-btn sm">
                 <Icon name="arrowLeft" size={15} />
                 <span>Dashboard</span>
               </Link>
@@ -1848,7 +1848,7 @@ function WeeklyReportView({ records }: any) {
           <h1>Saturday Weekly Report</h1>
           <p>Every-Saturday church operations snapshot.</p>
         </div>
-        <Link href="/portal#reports" className="portal-btn">
+        <Link href="/dashboard#reports" className="portal-btn">
           <Icon name="arrowLeft" size={16} />
           <span>Back to Reports</span>
         </Link>

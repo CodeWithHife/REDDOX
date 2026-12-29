@@ -489,7 +489,7 @@ export default function OnboardingPage() {
 
       setDone(true);
       window.scrollTo(0, 0);
-      window.location.assign("/portal");
+      window.location.assign("/dashboard");
     } catch (error) {
       setOfflineError(error instanceof Error ? error.message : "Could not complete onboarding. Please try again.");
     } finally {
@@ -544,7 +544,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   className="ob-btn p"
-                  onClick={() => router.push("/portal")}
+                  onClick={() => router.push("/dashboard")}
                 >
                   <span>Go to Dashboard</span>
                   <svg viewBox="0 0 24 24">

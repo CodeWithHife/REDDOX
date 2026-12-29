@@ -1629,10 +1629,10 @@ export default function AuthPage() {
                   <div className="fs-done-actions" style={{ marginTop: 24 }}>
                     <button
                       type="button"
-                      onClick={() => router.push("/portal")}
+                      onClick={() => router.push("/dashboard")}
                       className="fs-btn"
                     >
-                      Continue to Portal &rarr;
+                      Continue to Dashboard &rarr;
                     </button>
                   </div>
                 </div>
@@ -1709,10 +1709,10 @@ export default function AuthPage() {
                   <div className="fs-done-actions" style={{ marginTop: 24 }}>
                     <button
                       type="button"
-                      onClick={() => router.push("/portal")}
+                      onClick={() => router.push("/dashboard")}
                       className="fs-btn"
                     >
-                      Continue to Portal &rarr;
+                      Continue to Dashboard &rarr;
                     </button>
                   </div>
                 </div>

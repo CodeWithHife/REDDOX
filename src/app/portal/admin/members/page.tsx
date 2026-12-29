@@ -34,10 +34,10 @@ export default function AdminMembersPage() {
           This member directory is restricted to authorized church leadership and ministers.
         </p>
         <Link
-          href="/portal"
+          href="/dashboard"
           className="px-5 py-2.5 bg-[#D4AF37] text-[#0B1E3D] font-bold rounded-xl text-sm inline-block"
         >
-          Return to Member Portal
+          Return to Dashboard
         </Link>
       </div>
     );

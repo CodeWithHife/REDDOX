@@ -55,8 +55,8 @@ export default function CheckoutDisabledPage() {
               flexWrap: "wrap",
             }}
           >
-            <Link href="/portal" className="btn r">
-              Back to Portal
+            <Link href="/dashboard" className="btn r">
+              Back to Dashboard
             </Link>
             <Link href="/" className="btn">
               Return Home

@@ -42,15 +42,22 @@ export const createClient = async (request: NextRequest) => {
 
   const { data: authData } = await supabase.auth.getUser();
   const pathname = request.nextUrl.pathname;
+
+  if (pathname === "/portal") {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/dashboard";
+    return NextResponse.redirect(redirectUrl);
+  }
+
   const protectedRouteNames = [
-    "/dashboard", "/members", "/attendance", "/events", "/finances", "/visitors",
+    "/members", "/attendance", "/events", "/finances", "/visitors",
     "/sermons", "/reports", "/staff", "/notifications", "/settings", "/onboarding", "/church-memory",
   ];
-  const isPortalInvite =
-    pathname === "/portal" && request.nextUrl.searchParams.get("invite") === "1";
+  const isDashboardInvite =
+    pathname === "/dashboard" && request.nextUrl.searchParams.get("invite") === "1";
 
   const protectedRoutes =
-    (pathname === "/portal" && !isPortalInvite) ||
+    (pathname === "/dashboard" && !isDashboardInvite) ||
     (pathname.startsWith("/portal/") &&
       pathname !== "/portal/login" &&
       pathname !== "/portal/checkin") ||
@@ -85,7 +92,7 @@ export const createClient = async (request: NextRequest) => {
       return NextResponse.redirect(redirectUrl);
     }
 
-    if ((pathname === "/dashboard" || pathname === "/portal" || pathname.startsWith("/portal/") || pathname === "/church-memory") && !onboardingComplete) {
+    if ((pathname === "/dashboard" || pathname.startsWith("/portal/") || pathname === "/church-memory") && !isDashboardInvite && !onboardingComplete) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = "/onboarding";
       return NextResponse.redirect(redirectUrl);
@@ -95,7 +102,7 @@ export const createClient = async (request: NextRequest) => {
       const allowed = ["admin", "pastor", "leader", "department_leader", "usher", "finance", "media"];
       if (!allowed.includes(String(profile?.role || "").toLowerCase())) {
         const redirectUrl = request.nextUrl.clone();
-        redirectUrl.pathname = "/portal";
+        redirectUrl.pathname = "/dashboard";
         return NextResponse.redirect(redirectUrl);
       }
     }

@@ -33,10 +33,10 @@ export default function AdminAttendancePage() {
           Attendance records and analytics are restricted to church leadership.
         </p>
         <Link
-          href="/portal"
+          href="/dashboard"
           className="px-5 py-2.5 bg-[#D4AF37] text-[#0B1E3D] font-bold rounded-xl text-sm inline-block"
         >
-          Return to Member Portal
+          Return to Dashboard
         </Link>
       </div>
     );
